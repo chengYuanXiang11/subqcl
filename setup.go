@@ -1,0 +1,428 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/pelletier/go-toml/v2"
+)
+
+//go:embed skill/SKILL.md
+var skillSource []byte
+
+// Previous signed-off release contents. Local edits are never replaced.
+func knownSkill(b []byte) bool {
+	switch digest(b) {
+	case "28eb66eea3da312804ea3d0298c0b21fd6a054594d66c66e609684b687efc757",
+		"054bb010036be9ea792633749174a578d1136700c2079588c26f4edcb74bff75",
+		"18f8e571fafc05501d6c85b5dcb9f709da286324041ea8e67edd856b1c410e13":
+		return true
+	}
+	return false
+}
+
+type setupPaths struct{ skill, config string }
+
+func clientPaths(home, client string) (setupPaths, error) {
+	var skill, config string
+	switch client {
+	case "codex":
+		root := os.Getenv("CODEX_HOME")
+		if root == "" {
+			root = filepath.Join(home, ".codex")
+		}
+		config = filepath.Join(root, "config.toml")
+		skill = ".agents"
+	case "workbuddy":
+		skill = ".workbuddy"
+		config = filepath.Join(home, skill, "mcp.json")
+	case "gemini":
+		skill = ".gemini"
+		config = filepath.Join(home, skill, "settings.json")
+	case "cursor":
+		skill = ".cursor"
+		config = filepath.Join(home, skill, "mcp.json")
+	case "claude":
+		skill = ".claude"
+		config = filepath.Join(home, ".claude.json")
+	case "opencode":
+		root := os.Getenv("XDG_CONFIG_HOME")
+		if root == "" {
+			root = filepath.Join(home, ".config")
+		}
+		dir := filepath.Join(root, "opencode")
+		config = filepath.Join(dir, "opencode.json")
+		if _, e := os.Lstat(config + "c"); !os.IsNotExist(e) {
+			return setupPaths{}, configConflict
+		}
+		return setupPaths{filepath.Join(dir, "skills", "subqcl", "SKILL.md"), config}, nil
+	default:
+		return setupPaths{}, problem("target_required")
+	}
+	return setupPaths{filepath.Join(home, skill, "skills", "subqcl", "SKILL.md"), config}, nil
+}
+
+func (a app) managedPath() (string, []byte, error) {
+	src, e := os.Executable()
+	if e != nil {
+		return "", nil, storage
+	}
+	buf, e := os.ReadFile(src)
+	if e != nil {
+		return "", nil, storage
+	}
+	file := "subqcl-" + digest(buf)[:24]
+	if runtime.GOOS == "windows" {
+		file += ".exe"
+	}
+	return filepath.Join(a.dir, "bin", file), buf, nil
+}
+func ensureNative(path string, buf []byte, install bool) error {
+	st, e := os.Lstat(path)
+	if os.IsNotExist(e) && install {
+		if e = commitConfig(path, nil, nil, buf); e != nil {
+			return e
+		}
+		if e = os.Chmod(path, 0700); e != nil {
+			return storage
+		}
+		st, e = os.Lstat(path)
+	}
+	if e != nil || !st.Mode().IsRegular() || !private(st) || st.Size() != int64(len(buf)) {
+		return configUnsafe
+	}
+	raw, e := os.ReadFile(path)
+	if e != nil || !bytes.Equal(raw, buf) {
+		return configConflict
+	}
+	if runtime.GOOS != "windows" && st.Mode().Perm()&0100 == 0 {
+		if !install {
+			return configUnsafe
+		}
+		if os.Chmod(path, 0700) != nil {
+			return storage
+		}
+	}
+	return nil
+}
+
+// A standalone transport check can prove that the local server works, not
+// that a running host has refreshed its own tool registry.
+func checkMCP(path string) (int, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, "mcp")
+	cli := mcp.NewClient(&mcp.Implementation{Name: "subqcl-check", Version: version}, nil)
+	session, e := cli.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
+	if e != nil {
+		return 0, problem("mcp_start_failed")
+	}
+	defer session.Close()
+	tools, e := session.ListTools(ctx, nil)
+	if e != nil || len(tools.Tools) != len(commands) {
+		return 0, problem("mcp_discovery_failed")
+	}
+	seen := map[string]bool{}
+	for _, tool := range tools.Tools {
+		if _, ok := commands[tool.Name]; !ok || seen[tool.Name] {
+			return 0, problem("mcp_discovery_failed")
+		}
+		seen[tool.Name] = true
+	}
+	// Never initiate sign-in, read credentials, or call a model during install.
+	reply, e := session.CallTool(ctx, &mcp.CallToolParams{Name: "gateway_status", Arguments: result{}})
+	if e != nil || reply.IsError || len(reply.Content) != 1 {
+		return 0, problem("mcp_read_failed")
+	}
+	text, ok := reply.Content[0].(*mcp.TextContent)
+	var status struct {
+		Site string `json:"site"`
+	}
+	if !ok || json.Unmarshal([]byte(text.Text), &status) != nil || status.Site != origin {
+		return 0, problem("mcp_read_failed")
+	}
+	return len(seen), nil
+}
+
+func mcpEntry(client, path string) result {
+	if client == "opencode" {
+		return result{"type": "local", "command": []string{path, "mcp"}, "enabled": true}
+	}
+	row := result{"command": path, "args": []string{"mcp"}}
+	if client == "claude" {
+		row["type"] = "stdio"
+	}
+	return row
+}
+func ownedEntry(client, path string, v any) bool {
+	if sameJSON(v, mcpEntry(client, path)) {
+		return true
+	}
+	var row map[string]any
+	b, e := json.Marshal(v)
+	if e != nil || json.Unmarshal(b, &row) != nil {
+		return false
+	}
+	exe, _ := row["command"].(string)
+	if client == "opencode" {
+		parts, _ := row["command"].([]any)
+		if len(parts) != 2 {
+			return false
+		}
+		exe, _ = parts[0].(string)
+	}
+	if filepath.Dir(exe) != filepath.Dir(path) || !strings.HasPrefix(filepath.Base(exe), "subqcl-") {
+		return false
+	}
+	tag := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(exe), "subqcl-"), ".exe")
+	if len(tag) != 24 || strings.Trim(tag, "0123456789abcdef") != "" {
+		return false
+	}
+	return sameJSON(v, mcpEntry(client, exe))
+}
+
+func mcpConfig(client string, old []byte, exe string) ([]byte, error) {
+	const name = "tok-local"
+	entry := mcpEntry(client, exe)
+	if client == "codex" {
+		var doc struct {
+			Servers map[string]any `toml:"mcp_servers"`
+		}
+		if toml.Unmarshal(old, &doc) != nil {
+			return nil, configUnsafe
+		}
+		if v, ok := doc.Servers[name]; ok {
+			if sameJSON(v, entry) {
+				return old, nil
+			}
+			if !ownedEntry(client, exe, v) {
+				return nil, configConflict
+			}
+			row := v.(map[string]any)
+			prior := row["command"].(string)
+			escaped, e := toml.Marshal(map[string]string{"command": prior})
+			if e != nil || bytes.Count(old, escaped) != 1 {
+				return nil, configConflict
+			}
+			replacement, e := toml.Marshal(map[string]string{"command": exe})
+			if e != nil {
+				return nil, configUnsafe
+			}
+			data := bytes.Replace(old, escaped, replacement, 1)
+			var next struct {
+				Servers map[string]any `toml:"mcp_servers"`
+			}
+			if toml.Unmarshal(data, &next) != nil || !sameJSON(next.Servers[name], entry) {
+				return nil, configConflict
+			}
+			return data, nil
+		}
+		block, e := toml.Marshal(map[string]any{"mcp_servers": map[string]any{name: entry}})
+		if e != nil {
+			return nil, configUnsafe
+		}
+		block = bytes.TrimPrefix(block, []byte("[mcp_servers]\n"))
+		data := append(append(bytes.Clone(old), '\n'), block...)
+		var next struct {
+			Servers map[string]any `toml:"mcp_servers"`
+		}
+		if toml.Unmarshal(data, &next) != nil || !sameJSON(next.Servers[name], entry) {
+			return nil, configConflict
+		}
+		return data, nil
+	}
+	doc, e := configObject(old)
+	if e != nil {
+		return nil, e
+	}
+	field := "mcpServers"
+	if client == "opencode" {
+		field = "mcp"
+	}
+	servers, e := configObject(doc[field])
+	if e != nil {
+		return nil, e
+	}
+	if raw, ok := servers[name]; ok {
+		var v map[string]any
+		if json.Unmarshal(raw, &v) != nil || !ownedEntry(client, exe, v) {
+			return nil, configConflict
+		}
+		if sameJSON(v, entry) {
+			return old, nil
+		}
+	}
+	servers[name], _ = json.Marshal(entry)
+	doc[field], _ = json.Marshal(servers)
+	return formattedJSON(doc)
+}
+
+func checkSetupParent(home, path string, create bool) error {
+	dir := filepath.Dir(path)
+	if dir == home {
+		return nil
+	}
+	if create {
+		return ensureDir(home, dir)
+	}
+	rel, e := filepath.Rel(home, dir)
+	if e != nil || !filepath.IsLocal(rel) {
+		return configUnsafe
+	}
+	cur := home
+	for _, part := range strings.Split(rel, string(os.PathSeparator)) {
+		cur = filepath.Join(cur, part)
+		st, e := os.Lstat(cur)
+		if errors.Is(e, os.ErrNotExist) {
+			return nil
+		}
+		if e != nil || !st.IsDir() || !trustedConfigPath(st) {
+			return configUnsafe
+		}
+	}
+	return nil
+}
+
+func (a app) setupClient(action, client string) (result, error) {
+	home, e := os.UserHomeDir()
+	if e != nil {
+		return nil, storage
+	}
+	if client == "" || client == "auto" {
+		client, e = resolveTarget("auto")
+		if e != nil {
+			return result{"state": "choose_client", "clients": []string{"codex", "claude", "workbuddy", "opencode", "gemini", "cursor"}}, nil
+		}
+	}
+	paths, e := clientPaths(home, client)
+	if e != nil {
+		return nil, e
+	}
+	readOnly := action == "mcp check" || action == "doctor"
+	skill := !strings.HasPrefix(action, "mcp ")
+	local := !strings.HasPrefix(action, "skills ")
+	if local && client == "codex" && os.Getenv("T3_ACP_MCP_NODE") != "" {
+		return nil, problem("host_managed_mcp")
+	}
+	if e = checkSetupParent(home, filepath.Join(a.dir, "session.json"), !readOnly); e != nil {
+		return nil, e
+	}
+	out := result{"target": "assistant-" + client, "client": client, "state": "checked", "session_tools": "unknown", "fallback": "subqcl"}
+	changes := []change{}
+	if skill {
+		if e = checkSetupParent(home, paths.skill, !readOnly); e != nil {
+			return nil, e
+		}
+		b, info, e := readConfig(paths.skill)
+		if e != nil {
+			return nil, e
+		}
+		switch {
+		case bytes.Equal(b, skillSource):
+			out["skill"] = "current"
+		case info != nil && !knownSkill(b):
+			out["skill"] = "custom_preserved"
+		case readOnly:
+			out["skill"] = "missing_or_old"
+		default:
+			changes = append(changes, change{paths.skill, info, b, skillSource})
+			out["skill"] = "saved"
+		}
+	}
+	if local {
+		exe, bin, e := a.managedPath()
+		if e != nil {
+			return nil, e
+		}
+		if e = checkSetupParent(home, paths.config, !readOnly); e != nil {
+			return nil, e
+		}
+		b, info, e := readConfig(paths.config)
+		if e != nil {
+			return nil, e
+		}
+		data, e := mcpConfig(client, b, exe)
+		if e != nil {
+			return nil, e
+		}
+		if e = checkSetupParent(home, exe, !readOnly); e != nil {
+			return nil, e
+		}
+		if readOnly && (!bytes.Equal(b, data) || ensureNative(exe, bin, false) != nil) {
+			out["state"] = "repair_required"
+			out["next"] = "subqcl mcp repair --client " + client
+			return out, nil
+		}
+		if e = ensureNative(exe, bin, !readOnly); e != nil {
+			return nil, e
+		}
+		count, e := checkMCP(exe)
+		if e != nil {
+			return nil, e
+		}
+		out["executable"] = exe
+		out["mcp"] = "handshake_and_read_verified"
+		out["tools"] = count
+		if !bytes.Equal(b, data) {
+			changes = append(changes, change{paths.config, info, b, data})
+		}
+	}
+	if readOnly {
+		return out, nil
+	}
+	lock, e := lockDir(a.dir)
+	if e != nil {
+		return nil, e
+	}
+	defer lock()
+	out["state"] = "installed"
+	return a.applyChanges(out, "", changes)
+}
+
+func (a app) setupArgs(args []string) (result, error) {
+	action := args[0]
+	tail := args[1:]
+	if action == "skills" || action == "mcp" {
+		if len(tail) == 0 {
+			return nil, problem("invalid_arguments")
+		}
+		action += " " + tail[0]
+		tail = tail[1:]
+	}
+	if !slices.Contains([]string{"install", "setup", "doctor", "skills install", "skills sync", "mcp install", "mcp repair", "mcp check"}, action) {
+		return nil, problem("invalid_arguments")
+	}
+	client := ""
+	if len(tail) == 2 && tail[0] == "--client" {
+		client = tail[1]
+	} else if len(tail) != 0 {
+		return nil, problem("invalid_arguments")
+	}
+	out, e := a.setupClient(action, client)
+	if e != nil || action != "setup" || out["state"] != "installed" {
+		return out, e
+	}
+	status, e := a.run([]string{"status"})
+	if e != nil {
+		return out, e
+	}
+	if status["state"] == "not_authorized" {
+		status, e = a.run([]string{"login", "--start"})
+		if e != nil {
+			return out, e
+		}
+	}
+	out["connection"] = status
+	return out, nil
+}

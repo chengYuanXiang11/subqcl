@@ -1,10 +1,10 @@
-# subqcl 0.4.0-beta.0 · TOK 开发站
+# subqcl 0.5.0-beta.0 · TOK 开发站
 
-此预览版封装原生 CLI 0.4.0。请使用测试账号，服务端可能尚未支持全部功能。新授权默认只读，密钥管理和付费调用在设备管理中单独开启，授权前请核对范围。
+此预览版封装原生 CLI 0.5.0。请使用测试账号，服务端可能尚未支持全部功能。新授权默认只读，密钥管理和付费调用在设备管理中单独开启，授权前请核对范围。
 
 安装说明见 [npm 使用指南](npm/README.md)，也可以使用 [GitHub Releases](https://github.com/chengYuanXiang11/subqcl/releases) 中与平台匹配的安装包。可选的 [Skill](skill/SKILL.md) 随包提供，安装前可自行审阅。
 
-独立 Go 程序，CLI 与本机 stdio MCP 共用权限、登录状态和业务方法。此构建固定连接 https://subaihubda.koudingvip.com，需要服务端和网页均支持 0.4。使用原生客户端无需 Node.js、Go 或 SubQA。project 模式需要 Git 检查忽略规则。发布包包含程序、说明和可选 Skill，未签名，校验值见发行清单。
+独立 Go 程序，CLI 与本机 stdio MCP 共用权限、登录状态和业务方法。此构建固定连接 https://subaihubda.koudingvip.com，需要服务端和网页均支持 0.5。使用原生客户端无需 Node.js、Go 或 SubQA。project 模式需要 Git 检查忽略规则。发布包包含程序、说明和可选 Skill，未签名，校验值见发行清单。
 
 ## 安装并连接
 
@@ -16,7 +16,7 @@
 
 指定 keys 列表或 key_create 返回的编号，以下示例使用 12。配置失败不要重复创建密钥。
 
-- `subqcl key_configure '{"key_id":12,"target":"claude"}'` 合并写入 ~/.claude/settings.json 的个人 env。保留其他设置。已有不同密钥或地址时停止。请在客户端重新加载设置，项目设置可能有更高优先级。
+- `subqcl key_configure '{"key_id":12,"target":"claude","model":"demo-model"}'` 合并写入 ~/.claude/settings.json 的个人 env。保留其他设置。已有不同密钥或地址时停止。请在客户端重新加载设置，项目设置可能有更高优先级。
 - `subqcl key_configure '{"key_id":12}'` 保存 TOK_API_KEY 到 ~/.config/subqcl/keys/12.env。让项目服务端读取返回的文件路径，写入本身不会自动修改项目或当前终端环境。
 - 仅限本人在私密的交互式终端中运行 `subqcl key_reveal '{"key_id":12}'` 查看原文。该命令拒绝管道和重定向，不作为 MCP 工具提供。不要让 AI 执行，不要记录或分享输出。
 - 本地 MCP 仅提供 key_configure，结果为状态、路径、目标和编号。远程 MCP 继续使用密钥 ID。旧客户端可在网页「使用密钥」里自行复制。
@@ -38,7 +38,7 @@ subqcl key_configure '{"key_id":12,"target":"project","model":"demo-model"}'
 - Codex 和 OpenCode 从 ~/.config/subqcl/keys 下的私有文件读取凭据。可识别用户目录内的 CODEX_HOME 和 XDG_CONFIG_HOME。现有地址、密钥或同名配置冲突时会停止。
 - project 仅在当前目录的 .env.local 被 Git 忽略且未跟踪时写入。请先确认当前项目会读取该文件。添加 TOK_API_KEY、TOK_BASE_URL 和指定时的 TOK_MODEL，保留其他变量。也可以选择 env，只写用户私有文件。
 - auto 根据当前宿主信号识别客户端。没有可靠信号或有多个信号时提示指定目标。没有指定 target 时仍使用 env。
-- 改动原文件前会保存私有备份。备份可能含敏感内容，请勿分享。模型检查使用当前密钥的模型列表及公开文档，不发送计费请求。model_check 为 candidate 表示有协议候选，visible 表示仅检查了模型可见性，unverified 表示公开文档未提供对应路由信息。
+- 改动原文件前会保存私有备份。备份可能含敏感内容，请勿分享。模型检查使用当前密钥的实际可见模型和授权分组路由，不发送计费请求。model_check 为 candidate 表示有协议候选，visible 表示仅检查了模型可见性，protocol_unverified 表示当前分组路由缺少协议依据，停止写入。
 
 ## 远程 MCP
 
@@ -86,7 +86,7 @@ key_create 接受 name、group_id 和可选 quota。key_update 可改名称、�
 源码构建需要 Go 1.25+。执行 `go test ./...` 和 `./release.sh`，生成五个平台的包与 manifest.json。npm 打包和隔离验收见 [构建说明](npm/BUILD.md)。
 
 
-## 0.4.0 开发站功能
+## 0.5.0 开发站功能
 
 用 `subqcl capabilities` 核对服务能力。旧设备请在「个人资料 → 设备管理」中核对财务、写入和付费权限。服务端升级后不会自动开放这些权限。
 钱包使用 `wallet`，订单使用 `recharges`，兑换及调整历史使用 `transactions` 或同源的 `redeem_history`，消费账单使用 `billing`。订单与实际入账可能对应同一笔资金，不能相加。另有 `quotas`、`subscriptions`、`available_models`、`pricing`、`diagnose`。参数见各命令 --help。
@@ -95,11 +95,11 @@ key_create 接受 name、group_id 和可选 quota。key_update 可改名称、�
 
 ### 检查和维护
 
-`subqcl doctor` 显示本地版本和连接状态，已连接时核实服务端能力。`subqcl permissions` 显示当前设备授权。`subqcl update` 和 `subqcl uninstall` 提供 npm 全局安装的维护命令与独立包地址，不自动修改系统。卸载前如需撤销，请执行 `subqcl revoke`，按客户端分别移除对应的 tok-local 和个人 Skill。撤销设备后请单独停用不再使用的密钥。
+`subqcl doctor` 显示本地版本和连接状态，已连接时核实服务端能力。`subqcl permissions` 显示当前设备授权。`subqcl update --check` 只检查，`subqcl update` 在临时目录先验证新包与原生程序，再替换全局 npm 安装。`subqcl uninstall` 仅给出卸载说明。卸载前如需撤销，请执行 `subqcl revoke`，按客户端分别移除对应的 tok-local 和个人 Skill。撤销设备后请单独停用不再使用的密钥。
 
 ## 网关与离线恢复
 
-[中文接入指南](https://github.com/chengYuanXiang11/subqcl/blob/v0.4.0-beta.0/INSTALL.md) · [English](https://github.com/chengYuanXiang11/subqcl/blob/v0.4.0-beta.0/INSTALL.en.md)
+[中文接入指南](https://github.com/chengYuanXiang11/subqcl/blob/v0.5.0-beta.0/INSTALL.md) · [English](https://github.com/chengYuanXiang11/subqcl/blob/v0.5.0-beta.0/INSTALL.en.md)
 
 安装助手不会修改模型。运行 `subqcl gateway status` 检查本机恢复点；文件匹配不能证明进程已切换。用 `subqcl gateway check '{"target":"codex"}'` 查看选择，明确接入方式后提供 mode、key_id 和 model 重新预检。可用 `subqcl gateway remember codex ccswitch` 保存偏好，clear 可清除。
 
@@ -107,4 +107,13 @@ key_create 接受 name、group_id 和可选 quota。key_update 可改名称、�
 - ccswitch 由登录后的用户在站点复核，浏览器通过本机协议将密钥交给 CC Switch。请确认本机已安装可信客户端、关闭导入后自动启用，WorkBuddy 需 CC Switch 4.0.38 或以上。原供应商请在 CC Switch 中切回。
 - manual 仅显示说明，不写入模型配置。不要分享含密钥的 URL、配置或备份。
 
-退出客户端后，使用 `subqcl backup list` 查看恢复点，再用 `subqcl rollback --id <编号>`、`subqcl rollback --target codex` 或 `subqcl rollback` 恢复指定或最近一次直连。也可在个人 backups 目录运行本次独立的 restore-*.command、.cmd 或 .sh。请保留同目录的恢复程序及私有文件。无需网络、原 CLI 或有效登录。后续编辑冲突时停止。共享凭据先恢复较新的关联配置。仅支持从 0.4.0 起由 CLI 创建的恢复点，回退不撤销账号或密钥。
+退出客户端后，使用 `subqcl backup list` 查看恢复点，再用 `subqcl rollback --id <编号>`、`subqcl rollback --target codex` 或 `subqcl rollback` 恢复指定或最近一次直连。也可在个人 backups 目录运行本次独立的 restore-*.command、.cmd 或 .sh。请保留同目录的恢复程序及私有文件。无需网络、原 CLI 或有效登录。后续编辑冲突时停止。共享凭据先恢复较新的关联配置。仅支持从 0.5.0 起由 CLI 创建的恢复点，回退不撤销账号或密钥。
+
+## 0.5.0 安装、诊断和网关
+
+- 仅在用户明确要求安装时，使用 `subqcl install --client workbuddy`，或 `npx --yes subqcl@0.5.0-beta.0 install --client workbuddy`。把 workbuddy 换成实际宿主，支持 codex、claude、workbuddy、gemini、opencode、cursor。没有唯一宿主时先询问，不扫描其他客户端。T3 的 MCP 注册交给宿主工具。安装助手不改模型、不自动收费。
+- `subqcl setup --client workbuddy` 会安装并复用或发起设备授权。若返回 connection.state=authorization_pending，立即按下文展示本次配对信息，不要再次申请。若已配对，沿用原身份。
+- 可单独运行 skills install、skills sync、mcp install、mcp repair、mcp check 或 doctor，均支持 --client。只同步已知旧版本，保留自定义 Skill 及同名第三方服务。有冲突就停止，不删除其他服务。update --check 查询 npm beta；update 只升级 npm 全局安装，完成后重跑 install 同步选定宿主。
+- 本地 MCP 握手、工具列表及只读检查通过，仍需宿主会话能实际调用才算加载。明确已授权且仅本地工具未加载时，直接用 CLI 完成原查询，简述结果。有必要才提示重开会话。远程 MCP 不借用本地授权。不要把服务启动或配置成功说成已在当前会话加载。
+- 网关单独选择。先查 model_capabilities，使用本人 Key 的分组路由。公开目录不决定私有模型权限。gateway connect 接受与 gateway check 一样的参数；未指定方式时返回选择。仅在用户明确选择直连后写入。gateway verify 核对配置和候选协议，gateway disconnect --target codex 从直连恢复点回退。不会自动付费验证。
+- CC Switch 以 4.0.60 导入格式为准，支持 claude、claude-desktop、codex、gemini、agy、grokbuild、opencode、openclaw、hermes、pi、mcode、kimi、dsh、omp、copilot、workbuddy、zcode。只能由用户在授权页面确认导入。Cursor、Windsurf、Trae、Cline、Roo、CodeBuddy、Qoder、VS Code 走手动说明，不伪造 CC Switch 入口。确认目标、原有供应商、备份和回退能力。应用版本及本地路由可能影响最终启用。

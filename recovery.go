@@ -19,8 +19,11 @@ import (
 // Empty Before means the file did not exist, even if the new file is empty.
 type recoveryFile struct {
 	Path, Parent, Before, After, Backup string
+	MCPField, MCPDigest                 string
 }
 type snapshot struct {
+	ConfigPath, TokenDigest                         string
+	KeyID                                           int64
 	ID, Target, Model, Site, Token, State, Launcher string
 	Created                                         int64
 	Files                                           []recoveryFile
@@ -143,13 +146,25 @@ func (a app) applyChanges(out result, token string, changes []change) (result, e
 	rand.Read(r[:])
 	target := out["target"].(string)
 	model, _ := out["model"].(string)
-	s := snapshot{ID: hex.EncodeToString(r[:]), Target: target, Model: model, Site: a.site, Created: time.Now().UnixNano(), Token: token, State: "prepared"}
+	keyID, _ := out["key_id"].(int64)
+	configPath, _ := out["file"].(string)
+	s := snapshot{ConfigPath: configPath, KeyID: keyID, ID: hex.EncodeToString(r[:]), Target: target, Model: model, Site: a.site, Created: time.Now().UnixNano(), Token: token, State: "prepared"}
 	for _, c := range changes {
 		parent, e := filepath.EvalSymlinks(filepath.Dir(c.path))
 		if e != nil {
 			return nil, configUnsafe
 		}
 		f := recoveryFile{Path: c.path, Parent: parent, After: digest(c.after)}
+		if strings.HasPrefix(target, "assistant-") && filepath.Ext(c.path) == ".json" {
+			field := "mcpServers"
+			if target == "assistant-opencode" {
+				field = "mcp"
+			}
+			if m, e := mcpDigest(c.after, field); e == nil && m != "" {
+				f.MCPField = field
+				f.MCPDigest = m
+			}
+		}
 		if c.info != nil {
 			f.Before = digest(c.before)
 			bak, e := privateTemp(dir, target+"-*", c.before)
@@ -162,6 +177,20 @@ func (a app) applyChanges(out result, token string, changes []change) (result, e
 			}
 		}
 		s.Files = append(s.Files, f)
+	}
+	if token != "" {
+		for _, c := range changes {
+			if c.path == token {
+				s.TokenDigest = digest(c.after)
+			}
+		}
+		if s.TokenDigest == "" {
+			b, st, err := readConfig(token)
+			if err != nil || st == nil || !private(st) {
+				return nil, configUnsafe
+			}
+			s.TokenDigest = digest(b)
+		}
 	}
 	launcher, e := offlineLauncher(dir, s.ID)
 	if e != nil {
@@ -228,7 +257,7 @@ func (a app) restoreFiles(files []recoveryFile) error {
 		if info == nil && f.Before == "" || info != nil && digest(now) == f.Before {
 			continue
 		}
-		if info == nil || digest(now) != f.After {
+		if info == nil || (digest(now) != f.After && f.MCPDigest == "") {
 			return configConflict
 		}
 		var old []byte
@@ -241,6 +270,28 @@ func (a app) restoreFiles(files []recoveryFile) error {
 				return configUnsafe
 			}
 			old = data
+		}
+		if digest(now) != f.After {
+			// Claude and other hosts update account/UI state on launch. Never replace
+			// their current document with a stale snapshot when only our entry changed.
+			current, err := mcpDigest(now, f.MCPField)
+			if err != nil {
+				return err
+			}
+			previous, err := mcpDigest(old, f.MCPField)
+			if err != nil {
+				return err
+			}
+			if current == previous {
+				continue
+			}
+			if current != f.MCPDigest {
+				return configConflict
+			}
+			old, err = restoreMCPEntry(now, old, f.MCPField)
+			if err != nil {
+				return err
+			}
 		}
 		todo = append(todo, change{f.Path, info, now, old})
 	}
@@ -287,6 +338,19 @@ func (a app) recovery(args []string) (result, error) {
 		if id != "" && s.ID != id || target != "" && target != s.Target {
 			continue
 		}
+		if target != "" && !strings.HasPrefix(target, "assistant-") {
+			home, e := os.UserHomeDir()
+			if e != nil {
+				return nil, storage
+			}
+			current, e := a.targetPath(home, s.KeyID, target)
+			if e != nil {
+				return nil, e
+			}
+			if current != s.ConfigPath {
+				continue
+			}
+		}
 		if s.State == "reverted" {
 			if id != "" {
 				return result{"state": "already_restored", "id": id}, nil
@@ -323,4 +387,57 @@ func (a app) recovery(args []string) (result, error) {
 		return result{"state": "restored", "target": s.Target, "id": s.ID}, nil
 	}
 	return nil, problem("backup_not_found")
+}
+
+func mcpDigest(raw []byte, field string) (string, error) {
+	doc, e := configObject(raw)
+	if e != nil {
+		return "", e
+	}
+	rows, e := configObject(doc[field])
+	if e != nil {
+		return "", e
+	}
+	entry, ok := rows["tok-local"]
+	if !ok {
+		return "", nil
+	}
+	value, e := configObject(entry)
+	if e != nil {
+		return "", e
+	}
+	canonical, e := json.Marshal(value)
+	if e != nil {
+		return "", configUnsafe
+	}
+	return digest(canonical), nil
+}
+func restoreMCPEntry(now, old []byte, field string) ([]byte, error) {
+	doc, e := configObject(now)
+	if e != nil {
+		return nil, e
+	}
+	prev, e := configObject(old)
+	if e != nil {
+		return nil, e
+	}
+	rows, e := configObject(doc[field])
+	if e != nil {
+		return nil, e
+	}
+	before, e := configObject(prev[field])
+	if e != nil {
+		return nil, e
+	}
+	if v, ok := before["tok-local"]; ok {
+		rows["tok-local"] = v
+	} else {
+		delete(rows, "tok-local")
+	}
+	if len(rows) == 0 && prev[field] == nil {
+		delete(doc, field)
+	} else {
+		doc[field], _ = json.Marshal(rows)
+	}
+	return formattedJSON(doc)
 }

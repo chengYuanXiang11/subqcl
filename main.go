@@ -13,12 +13,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"time"
 )
 
-const version = "0.4.0"
+const version = "0.5.0"
 
 // Fixed for each release. Never take a credential destination from a project,
 // an environment variable or the server's token response.
@@ -112,7 +113,7 @@ func (a app) send(req *http.Request, out any) error {
 		}
 		if json.Unmarshal(raw, &fail) == nil {
 			switch fail.Error {
-			case "configuration_busy", "key_disabled", "key_expired", "key_quota_exhausted", "key_rejected", "ip_restricted", "insufficient_balance", "subscription_expired", "group_unavailable", "gateway_forbidden", "gateway_unavailable", "invalid_model_list", "pricing_unavailable", "key_export_required", "operation_failed", "invalid_request", "admin_required", "target_unavailable", "unknown_action", "authorization_pending", "slow_down", "access_denied", "expired_token", "access_expired", "insufficient_scope", invalid, "verification_unavailable":
+			case "model_unavailable", "protocol_unverified", "capabilities_unavailable", "configuration_busy", "key_disabled", "key_expired", "key_quota_exhausted", "key_rejected", "ip_restricted", "insufficient_balance", "subscription_expired", "group_unavailable", "gateway_forbidden", "gateway_unavailable", "invalid_model_list", "pricing_unavailable", "key_export_required", "operation_failed", "invalid_request", "admin_required", "target_unavailable", "unknown_action", "authorization_pending", "slow_down", "access_denied", "expired_token", "access_expired", "insufficient_scope", invalid, "verification_unavailable":
 				return fail.Error
 			}
 		}
@@ -327,15 +328,59 @@ func (a app) query(action string, s session) (result, error) {
 
 func (a app) run(args []string) (out result, err error) {
 	const bad = problem("invalid_arguments")
+	if len(args) > 0 {
+		switch args[0] {
+		case "install", "setup", "skills", "mcp", "update":
+			if len(args) == 2 && args[1] == "--help" {
+				return result{"usage": []string{"install --client <name>", "setup --client <name>", "skills install|sync --client <name>", "mcp install|repair|check --client <name>", "update [--check]"}}, nil
+			}
+			if args[0] == "update" {
+				return a.update(args[1:])
+			}
+			return a.setupArgs(args)
+		case "doctor":
+			if len(args) > 1 && args[1] != "--help" {
+				return a.setupArgs(args)
+			}
+		}
+	}
 	if len(args) > 0 && (args[0] == "backup" || args[0] == "rollback" || args[0] == "gateway") {
 		if len(args) == 2 && args[1] == "--help" {
-			return result{"usage": []string{"gateway status", "gateway remember <target> direct|ccswitch|manual|clear", "gateway check '<json>'", "backup list", "rollback [--target client | --id backup_id]"}}, nil
+			return result{"usage": []string{"gateway status", "gateway connect '<json>'", "gateway verify ['<json>']", "gateway disconnect --target <client>", "gateway remember <target> direct|ccswitch|manual|clear", "gateway check '<json>'", "backup list", "rollback [--target client | --id backup_id]"}}, nil
 		}
 		if args[0] == "gateway" {
+			if len(args) == 4 && args[1] == "disconnect" && args[2] == "--target" && slices.Contains(gatewayMethods(args[3]), "direct") {
+				return a.offline([]string{"rollback", "--target", args[3]})
+			}
 			if len(args) == 4 && args[1] == "remember" {
 				return a.remember(args[2], args[3])
 			}
-			if len(args) == 2 && args[1] == "status" {
+			if len(args) == 3 && args[1] == "connect" {
+				in, e := commands["gateway_check"].parse([]byte(args[2]))
+				if e != nil {
+					return nil, e
+				}
+				if in["mode"] == "direct" {
+					if in["key_id"] == nil || in["model"] == nil {
+						return nil, bad
+					}
+					delete(in, "mode")
+					body, _ := json.Marshal(in)
+					return a.run([]string{"key_configure", string(body)})
+				}
+				return a.run([]string{"gateway_check", args[2]})
+			}
+			if len(args) == 3 && args[1] == "verify" {
+				verify, e := a.run([]string{"gateway_check", args[2]})
+				if e != nil {
+					return nil, e
+				}
+				if e = a.matchSnapshot(verify); e != nil {
+					return nil, e
+				}
+				return verify, nil
+			}
+			if len(args) == 2 && (args[1] == "status" || args[1] == "verify") {
 				args = []string{"gateway_status"}
 			} else if len(args) == 3 && args[1] == "check" {
 				args = []string{"gateway_check", args[2]}
@@ -383,11 +428,8 @@ func (a app) run(args []string) (out result, err error) {
 				info["server"] = cap
 			}
 			return info, nil
-		case "update", "uninstall":
-			cmd := "npm install -g subqcl@beta --include=optional --ignore-scripts --registry=https://registry.npmjs.org/"
-			if action == "uninstall" {
-				cmd = "npm uninstall -g subqcl --ignore-scripts"
-			}
+		case "uninstall":
+			cmd := "npm uninstall -g subqcl --ignore-scripts"
 			return result{"state": "manual", "npm_global_only": cmd, "native_releases": "https://github.com/chengYuanXiang11/subqcl/releases", "note": "No changes made. Revoke unwanted grants separately and remove only the matching Skill and MCP registration."}, nil
 		}
 	}
@@ -429,6 +471,9 @@ func (a app) run(args []string) (out result, err error) {
 		default:
 			return nil, bad
 		}
+	}
+	if action == "gateway_check" && input["mode"] == nil {
+		return a.gatewayCheck(input, nil)
 	}
 	if os.MkdirAll(a.dir, 0700) != nil {
 		return nil, storage

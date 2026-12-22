@@ -138,11 +138,11 @@ func TestGatewayPaths(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/v1/device/actions/models":
 			w.Write([]byte(`{"models":[{"id":"demo"}]}`))
-		case "/docs/ai.json":
-			if r.Header.Get("Authorization") != "" {
-				t.Error("credential in docs")
+		case "/api/v1/device/actions/model_capabilities":
+			if r.Header.Get("Authorization") == "" {
+				t.Error("authenticated endpoint required")
 			}
-			w.Write([]byte(`{"models":[{"id":"demo","routes":[{"candidate_endpoints":["chat"]}]}]}`))
+			w.Write([]byte(`{"key_id":55,"model":"demo","group_id":18,"basis":"key_group","candidate_endpoints":["chat"]}`))
 		default:
 			t.Error("unexpected write or paid endpoint")
 		}
@@ -156,12 +156,12 @@ func TestGatewayPaths(t *testing.T) {
 	for _, mode := range []string{"ccswitch", "manual", "direct"} {
 		in := `{"target":"workbuddy","mode":"` + mode + `","key_id":55,"model":"demo"}`
 		res, e := a.run([]string{"gateway", "check", in})
-		if e != nil || res["writes"] != false || res["model_check"] != "candidate" {
+		if e != nil || res["writes"] != false || mode != "manual" && res["model_check"] != "candidate" {
 			t.Fatal(e, res)
 		}
 		if mode == "ccswitch" {
 			link := res["url"].(string)
-			if !strings.Contains(link, "/keys#tok-import?app=workbuddy&key=55&model=demo") || strings.Contains(link, "apiKey") {
+			if !strings.Contains(link, "/profile/devices#tok-import?app=workbuddy&group=18&key=55&model=demo") || strings.Contains(link, "apiKey") {
 				t.Fatal("invalid link")
 			}
 		} else if mode == "direct" && res["file"] != path {
@@ -170,6 +170,13 @@ func TestGatewayPaths(t *testing.T) {
 	}
 	if string(readPrivateConfig(t, path)) != "[]" {
 		t.Fatal("check wrote config")
+	}
+	if os.WriteFile(path, []byte("{"), 0600) != nil {
+		t.Fatal("fixture")
+	}
+	_, err := a.run([]string{"gateway", "connect", `{"target":"workbuddy","mode":"direct","key_id":55,"model":"demo"}`})
+	if err != configUnsafe {
+		t.Fatal("malformed target must stop before configure_once", err)
 	}
 }
 

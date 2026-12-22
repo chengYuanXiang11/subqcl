@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"net/http"
+
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,81 +39,70 @@ func resolveTarget(target string) (string, error) {
 	return "", problem("invalid_arguments")
 }
 
-// Verify key visibility before requesting a secret. Public endpoint hints rule
-// out known mismatches; an absent hint is not evidence of a working model.
-func (a app) selectModel(id int64, target, model string, s *session) (string, string, error) {
-	endpoint := "chat"
-	switch target {
-	case "codex":
-		endpoint = "responses"
-	case "claude":
-		endpoint = "messages"
-	case "env", "project":
-		endpoint = ""
-	}
+// Protocol selection uses the authenticated key's route, never the public catalog.
+type modelCapability struct {
+	ID        int64    `json:"key_id"`
+	Group     int64    `json:"group_id"`
+	Model     string   `json:"model"`
+	Endpoints []string `json:"candidate_endpoints"`
+	Basis     string   `json:"basis"`
+	Tools     *bool    `json:"supports_tools"`
+}
 
+func (a app) selectModel(id int64, target, model string, s *session, cap *modelCapability) (string, string, error) {
+	endpoint := agentProtocols[target]
 	if model != "" && !modelID.MatchString(model) {
 		return "", "", problem("invalid_arguments")
 	}
-	type listed struct {
-		ID string `json:"id"`
-	}
-	var available struct {
-		Models []listed `json:"models"`
-	}
-	if e := a.call("models", result{"key_id": id}, s, &available); e != nil {
-		return "", "", e
-	}
-	if model == "" && (endpoint == "" || target == "claude") {
+	if model == "" || endpoint == "" {
+		var available struct {
+			Models []struct {
+				ID string `json:"id"`
+			} `json:"models"`
+		}
+		if err := a.call("models", result{"key_id": id}, s, &available); err != nil {
+			return "", "", err
+		}
 		if len(available.Models) == 0 {
 			return "", "", problem("model_unavailable")
 		}
-		return "", "visible", nil
-	}
-	if model == "" {
-		if len(available.Models) != 1 {
-			return "", "", problem("model_required")
+		if model == "" && endpoint == "" {
+			return "", "visible", nil
 		}
-		model = available.Models[0].ID
+		if model == "" {
+			if len(available.Models) != 1 {
+				return "", "", problem("model_required")
+			}
+			model = available.Models[0].ID
+		}
+		if !modelID.MatchString(model) {
+			return "", "", protocol
+		}
+		if endpoint == "" {
+			for _, m := range available.Models {
+				if m.ID == model {
+					return model, "visible", nil
+				}
+			}
+			return "", "", problem("model_unavailable")
+		}
 	}
-	if !modelID.MatchString(model) || !slices.ContainsFunc(available.Models, func(m listed) bool { return m.ID == model }) {
-		return "", "", problem("model_unavailable")
+	if err := a.call("model_capabilities", result{"key_id": id, "model": model}, s, cap); err != nil {
+		return "", "", err
 	}
-	if endpoint == "" {
-		return model, "visible", nil
-	}
-	var doc struct {
-		Models []struct {
-			ID     string `json:"id"`
-			Routes []struct {
-				Platform  string   `json:"platform"`
-				Endpoints []string `json:"candidate_endpoints"`
-			} `json:"routes"`
-		} `json:"models"`
-	}
-	req, err := http.NewRequest("GET", a.site+"/docs/ai.json", nil)
-	if err != nil {
+	if cap.ID != id || cap.Group <= 0 || cap.Model != model {
 		return "", "", protocol
 	}
-	if a.send(req, &doc) == nil {
-		for _, m := range doc.Models {
-			if m.ID != model {
-				continue
-			}
-			for _, route := range m.Routes {
-				if target == "gemini" && route.Platform != "gemini" && route.Platform != "antigravity" {
-					continue
-				}
-				if slices.Contains(route.Endpoints, endpoint) {
-					return model, "candidate", nil
-				}
-			}
-			if len(m.Routes) > 0 {
-				return "", "", problem("protocol_mismatch")
-			}
-		}
+	if cap.Basis == "non_text" {
+		return "", "", problem("protocol_mismatch")
 	}
-	return model, "unverified", nil
+	if len(cap.Endpoints) == 0 || cap.Basis != "key_group" && cap.Basis != "group_routes" {
+		return "", "", problem("protocol_unverified")
+	}
+	if !slices.Contains(cap.Endpoints, endpoint) {
+		return "", "", problem("protocol_mismatch")
+	}
+	return model, "candidate", nil
 }
 
 func codexSettings(old []byte, site, model, token string) ([]byte, string, error) {
@@ -168,7 +157,7 @@ func sameJSON(a, b any) bool {
 	return err == nil && err2 == nil && bytes.Equal(x, y)
 }
 
-func workBuddySettings(old []byte, site, model, secret string) ([]byte, error) {
+func workBuddySettings(old []byte, site, model, secret string, tools *bool) ([]byte, error) {
 	rows := []json.RawMessage{}
 	if old != nil && (!utf8.Valid(old) || json.Unmarshal(old, &rows) != nil || rows == nil) {
 		return nil, configUnsafe
@@ -190,9 +179,18 @@ func workBuddySettings(old []byte, site, model, secret string) ([]byte, error) {
 			return nil, configConflict
 		}
 		matched = true
+		if raw, found := fields["supportsToolCall"]; found {
+			var existing *bool
+			if json.Unmarshal(raw, &existing) != nil || existing == nil {
+				return nil, configUnsafe
+			}
+			if tools != nil && *existing != *tools {
+				return nil, configConflict
+			}
+		}
 		for k, want := range map[string]string{"vendor": "Custom", "url": site + "/v1/chat/completions", "apiKey": secret} {
 			var got string
-			if json.Unmarshal(fields[k], &got) != nil || got != want {
+			if json.Unmarshal(fields[k], &got) != nil || got == "" || (k != "apiKey" || secret != "") && got != want {
 				return nil, configConflict
 			}
 		}
@@ -200,7 +198,11 @@ func workBuddySettings(old []byte, site, model, secret string) ([]byte, error) {
 	if matched {
 		return old, nil
 	}
-	b, err := json.Marshal(result{"id": model, "name": "TOK · " + model, "vendor": "Custom", "url": site + "/v1/chat/completions", "apiKey": secret, "supportsToolCall": true, "useCustomProtocol": false})
+	entry := result{"id": model, "name": "TOK · " + model, "vendor": "Custom", "url": site + "/v1/chat/completions", "apiKey": secret, "useCustomProtocol": false}
+	if tools != nil {
+		entry["supportsToolCall"] = *tools
+	}
+	b, err := json.Marshal(entry)
 	if err != nil {
 		return nil, configUnsafe
 	}

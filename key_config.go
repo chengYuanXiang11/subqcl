@@ -31,6 +31,7 @@ var safeKey = regexp.MustCompile("^[A-Za-z0-9_-]+$")
 func (a app) useKey(op string, in result, s *session) (result, error) {
 	id, _ := in["key_id"].(json.Number).Int64()
 	target, _ := in["target"].(string)
+	var cap modelCapability
 	var model, verification string
 	if op == "key_reveal" {
 		if !interactiveTerminal(os.Stdin) || !interactiveTerminal(os.Stdout) {
@@ -48,11 +49,12 @@ func (a app) useKey(op string, in result, s *session) (result, error) {
 			}
 		}
 		requested, _ := in["model"].(string)
-		model, verification, err = a.selectModel(id, target, requested, s)
-		if verification == "unverified" {
-			return nil, problem("protocol_unverified")
-		}
+		model, verification, err = a.selectModel(id, target, requested, s, &cap)
+
 		if err != nil {
+			return nil, err
+		}
+		if err = a.directPreview(id, target, model, result{}, cap.Tools); err != nil {
 			return nil, err
 		}
 	}
@@ -96,7 +98,7 @@ func (a app) useKey(op string, in result, s *session) (result, error) {
 	if op == "key_reveal" {
 		return result{"id": id, "key": reply.Key}, nil
 	}
-	out, err := a.installTarget(id, target, model, reply.Key)
+	out, err := a.installWithCapabilities(id, target, model, reply.Key, cap.Tools)
 	if err == nil && verification != "" {
 		out["model_check"] = verification
 	}
@@ -108,6 +110,9 @@ func (a app) installKey(id int64, target, secret string) (result, error) {
 }
 
 func (a app) installTarget(id int64, target, model, secret string) (result, error) {
+	return a.installWithCapabilities(id, target, model, secret, nil)
+}
+func (a app) installWithCapabilities(id int64, target, model, secret string, tools *bool) (result, error) {
 	if !safeKey.MatchString(secret) || id <= 0 {
 		return nil, protocol
 	}
@@ -166,7 +171,8 @@ func (a app) installTarget(id int64, target, model, secret string) (result, erro
 		}
 		data, err = openCodeSettings(old, a.site, model, token)
 	case "workbuddy":
-		data, err = workBuddySettings(old, a.site, model, secret)
+		data, err = workBuddySettings(old, a.site, model, secret, tools)
+		out["supports_tools"] = tools
 	}
 	if err != nil {
 		return nil, err

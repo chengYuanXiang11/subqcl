@@ -229,8 +229,11 @@ func TestMCPStdioMatrix(t *testing.T) {
 	const reveal = "actions/configure_once"
 	preflight := exchange{"actions/models", keyArgs, `{"models":[{"id":"demo"}]}`}
 	const envRequest = `{"key_id":55,"target":"env","model":""}`
-	const claudeRequest = `{"key_id":55,"target":"claude","model":""}`
-	denied := call("key_configure", claudeArgs, "key_export_required", preflight, exchange{reveal, claudeRequest, `{"error":"key_export_required","message":"never-display"}`})
+	const claudeRequest = `{"key_id":55,"target":"claude","model":"demo"}`
+	claudeCaps := exchange{"actions/model_capabilities", `{"key_id":55,"model":"demo"}`, `{"key_id":55,"group_id":7,"model":"demo","basis":"key_group","candidate_endpoints":["messages"]}`}
+	call("key_configure", claudeArgs, "protocol_mismatch", preflight, exchange{claudeCaps.path, claudeCaps.body, `{"key_id":55,"group_id":7,"model":"demo","basis":"non_text","candidate_endpoints":[]}`})
+	call("key_configure", claudeArgs, "protocol_mismatch", preflight, exchange{claudeCaps.path, claudeCaps.body, `{"key_id":55,"group_id":7,"model":"demo","basis":"key_group","candidate_endpoints":["chat"]}`})
+	denied := call("key_configure", claudeArgs, "key_export_required", preflight, claudeCaps, exchange{reveal, claudeRequest, `{"error":"key_export_required","message":"never-display"}`})
 	if hint, _ := denied["hint"].(string); hint == "" || denied["manage"] != server.URL+"/profile/devices" {
 		t.Fatal("missing device-specific authorization guidance")
 	}
@@ -253,14 +256,14 @@ func TestMCPStdioMatrix(t *testing.T) {
 	readKey := exchange{reveal, envRequest, `{"id":55,"key":"` + testConfigKey + `","private":"never-display"}`}
 	// Only release the key after model visibility and protocol checks.
 	listModels := exchange{"actions/models", keyArgs, `{"models":[{"id":"demo"},{"id":"demo-flash"}]}`}
-	catalog := exchange{"/docs/ai.json", "", `{"models":[{"id":"demo","routes":[{"candidate_endpoints":["chat","responses"]}]}]}`}
+	catalog := exchange{"actions/model_capabilities", `{"key_id":55,"model":"demo"}`, `{"key_id":55,"group_id":7,"model":"demo","basis":"key_group","candidate_endpoints":["chat","responses"]}`}
+	call("model_capabilities", catalog.body, "", catalog)
 	const codexArgs = `{"key_id":55,"target":"codex","model":"demo"}`
 	call("key_configure", `{"key_id":55,"target":"codex"}`, "model_required", listModels)
-	call("key_configure", `{"key_id":55,"target":"codex","model":"dem"}`, "model_unavailable", listModels)
-	call("key_configure", codexArgs, "protocol_mismatch", listModels, exchange{"/docs/ai.json", "", `{"models":[{"id":"demo","routes":[{"candidate_endpoints":["chat"]}]}]}`})
+	call("key_configure", codexArgs, "protocol_mismatch", exchange{catalog.path, catalog.body, `{"key_id":55,"group_id":7,"model":"demo","basis":"key_group","candidate_endpoints":["chat"]}`})
 	for _, target := range []string{"workbuddy", "opencode", "codex"} {
 		args := strings.Replace(codexArgs, "codex", target, 1)
-		out := call("key_configure", args, "", listModels, catalog, exchange{reveal, args, readKey.reply})
+		out := call("key_configure", args, "", catalog, exchange{reveal, args, readKey.reply})
 		if out["model_check"] != "candidate" || out["target"] != target || out["state"] != "configured" || out["model"] != "demo" {
 			t.Fatal("target configuration failed", target)
 		}
@@ -275,9 +278,9 @@ func TestMCPStdioMatrix(t *testing.T) {
 	if string(readPrivateConfig(t, envPath)) != "TOK_API_KEY="+testConfigKey+"\n" {
 		t.Fatal("wrong environment file")
 	}
-	verifyWrite(call("key_configure", claudeArgs, "", preflight, exchange{reveal, claudeRequest, readKey.reply}), claudePath)
+	verifyWrite(call("key_configure", claudeArgs, "", preflight, claudeCaps, exchange{reveal, claudeRequest, readKey.reply}), claudePath)
 	checkClaudeConfig(t, claudePath, server.URL, "1")
-	conflict := call("key_configure", claudeArgs, "config_conflict", preflight, exchange{reveal, claudeRequest, `{"id":55,"key":"never-display"}`})
+	conflict := call("key_configure", claudeArgs, "config_conflict", preflight, claudeCaps, exchange{reveal, claudeRequest, `{"id":55,"key":"never-display"}`})
 	if hint, _ := conflict["hint"].(string); hint == "" {
 		t.Fatal("missing configuration conflict guidance")
 	}

@@ -7,23 +7,54 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
+	"time"
 )
 
-// Presence only. Never inspect third-party credential stores or rewrite a
-// switcher's live config. Presence is not proof of ownership of any client.
-func switchHint() bool {
-	home, e := os.UserHomeDir()
-	if e != nil {
-		return false
-	}
-	for _, p := range []string{filepath.Join(home, ".cc-switch"), "/Applications/CC Switch.app", filepath.Join(home, "Applications", "CC Switch.app")} {
-		if st, e := os.Stat(p); e == nil && st.IsDir() {
-			return true
-		}
-	}
-	return false
+// Native/default formats in CC Switch's provider import contract. A different
+// format requiring a local proxy must be selected in the manager itself.
+var agentProtocols = map[string]string{
+	"codex": "responses", "grokbuild": "responses", "claude": "messages", "claude-desktop": "messages",
+	"gemini": "gemini", "agy": "gemini", "workbuddy": "chat", "opencode": "chat",
+	"openclaw": "chat", "hermes": "chat", "pi": "chat", "mcode": "chat", "kimi": "chat",
+	"dsh": "chat", "omp": "chat", "copilot": "chat", "zcode": "chat",
 }
 
+func gatewayMethods(target string) []string {
+	switch target {
+	case "env", "project":
+		return []string{"direct", "manual"}
+	case "codex", "workbuddy", "claude", "opencode":
+		return []string{"direct", "ccswitch", "manual"}
+	case "cursor", "windsurf", "trae", "cline", "roo", "codebuddy", "qoder", "vscode":
+		return []string{"manual"}
+	}
+	if agentProtocols[target] != "" {
+		return []string{"ccswitch", "manual"}
+	}
+	return nil
+}
+
+// A leftover data directory does not imply an installed application.
+// Never read the manager database or invoke its URL handler during discovery.
+func switchStatus() (string, bool) {
+	home, e := os.UserHomeDir()
+	var profile bool
+	if e == nil {
+		st, err := os.Lstat(filepath.Join(home, ".cc-switch"))
+		profile = err == nil && st.IsDir()
+	}
+	return registeredSwitch(), profile
+}
+func reportSwitch(out result) {
+	state, profile := switchStatus()
+	out["ccswitch_profile_present"] = profile
+	out["ccswitch_handler"] = state
+	out["ccswitch_detected"] = state == "registered"
+	if state == "missing" {
+		out["ccswitch_hint"] = "系统未注册 CC Switch 导入协议。请先安装或打开 CC Switch 完成注册，再继续。"
+	}
+}
 func (a app) offline(args []string) (result, error) {
 	st, e := os.Lstat(a.dir)
 	if os.IsNotExist(e) {
@@ -64,9 +95,8 @@ func (a app) preferences() (map[string]string, error) {
 	return prefs, nil
 }
 func (a app) remember(target, mode string) (result, error) {
-	if !slices.Contains([]string{"codex", "claude", "workbuddy", "opencode", "gemini", "project", "env"}, target) ||
-		!slices.Contains([]string{"manual", "direct", "ccswitch", "clear"}, mode) ||
-		(target == "gemini" && mode == "direct") || ((target == "env" || target == "project") && mode == "ccswitch") {
+	methods := gatewayMethods(target)
+	if methods == nil || mode != "clear" && !slices.Contains(methods, mode) {
 		return nil, problem("invalid_arguments")
 	}
 	home, e := os.UserHomeDir()
@@ -108,11 +138,23 @@ func (a app) gatewayStatus() (result, error) {
 		return nil, e
 	}
 	rows := []result{}
+	assistants := []result{}
 	for _, s := range list {
 		if s.State == "reverted" {
 			continue
 		}
 		matches := true
+		if s.Token != "" {
+			home, e := os.UserHomeDir()
+			if e != nil || s.Token != tokenPath(a.dir, s.KeyID) || checkSetupParent(home, s.Token, false) != nil {
+				matches = false
+			} else {
+				token, st, err := readConfig(s.Token)
+				if err != nil || st == nil || !private(st) || digest(token) != s.TokenDigest {
+					matches = false
+				}
+			}
+		}
 		for _, f := range s.Files {
 			parent, e := filepath.EvalSymlinks(filepath.Dir(f.Path))
 			if e != nil || parent != f.Parent {
@@ -120,18 +162,24 @@ func (a app) gatewayStatus() (result, error) {
 				break
 			}
 			b, info, e := readConfig(f.Path)
-			if e != nil || info == nil || digest(b) != f.After {
+			if e != nil || info == nil || !private(info) || digest(b) != f.After {
 				matches = false
 				break
 			}
 		}
-		rows = append(rows, result{"target": s.Target, "model": s.Model, "site": s.Site, "state": s.State, "files_match": matches, "backup_id": s.ID, "restore_file": s.Launcher})
+		if strings.HasPrefix(s.Target, "assistant-") {
+			assistants = append(assistants, result{"target": s.Target, "backup_id": s.ID, "files_match": matches})
+			continue
+		}
+		rows = append(rows, result{"file": s.ConfigPath, "key_id": s.KeyID, "target": s.Target, "model": s.Model, "site": s.Site, "state": s.State, "files_match": matches, "backup_id": s.ID, "restore_file": s.Launcher})
 	}
 	prefs, e := a.preferences()
 	if e != nil {
 		return nil, e
 	}
-	return result{"preferences": prefs, "site": a.site, "direct": rows, "ccswitch_detected": switchHint(), "runtime_verified": false}, nil
+	out := result{"preferences": prefs, "site": a.site, "direct": rows, "assistant_installations": assistants, "runtime_verified": false}
+	reportSwitch(out)
+	return out, nil
 }
 
 func (a app) gatewayCheck(in result, s *session) (result, error) {
@@ -140,20 +188,21 @@ func (a app) gatewayCheck(in result, s *session) (result, error) {
 	model, _ := in["model"].(string)
 	key, _ := in["key_id"].(json.Number)
 	id, _ := key.Int64()
-	if target != "gemini" {
+	if target == "auto" {
 		var e error
 		target, e = resolveTarget(target)
 		if e != nil {
 			return nil, e
 		}
 	}
-	methods := []string{"direct", "manual"}
-	if target == "gemini" {
-		methods = []string{"ccswitch", "manual"}
-	} else if target != "project" && target != "env" {
-		methods = append(methods, "ccswitch")
+	methods := gatewayMethods(target)
+	if methods == nil {
+		return nil, problem("invalid_arguments")
 	}
-	out := result{"target": target, "choices": methods, "ccswitch_detected": switchHint(), "site": a.site, "writes": false}
+	out := result{"target": target, "choices": methods, "site": a.site, "writes": false}
+	if mode == "" || mode == "ccswitch" {
+		reportSwitch(out)
+	}
 	if mode == "" {
 		out["state"] = "choose_method"
 		prefs, e := a.preferences()
@@ -175,10 +224,18 @@ func (a app) gatewayCheck(in result, s *session) (result, error) {
 		}
 		return out, nil
 	}
-	if !slices.Contains(methods, mode) || id <= 0 || model == "" {
+	if !slices.Contains(methods, mode) || mode != "manual" && (id <= 0 || model == "") {
 		return nil, problem("invalid_arguments")
 	}
-	model, verification, e := a.selectModel(id, target, model, s)
+	if mode == "manual" {
+		out["mode"] = mode
+		out["state"] = "instructions_only"
+		out["url"] = a.site + "/keys"
+		out["guide"] = a.site + "/docs/INSTALL.md"
+		return out, nil
+	}
+	var cap modelCapability
+	model, verification, e := a.selectModel(id, target, model, s, &cap)
 	if e != nil {
 		return nil, e
 	}
@@ -186,81 +243,123 @@ func (a app) gatewayCheck(in result, s *session) (result, error) {
 	out["key_id"] = id
 	out["model"] = model
 	out["model_check"] = verification
-	out["billable_call_verified"] = false
-	if verification == "unverified" {
-		out["state"] = "protocol_unverified"
-		return out, nil
+	if cap.Group > 0 {
+		out["group_id"] = cap.Group
+		out["supports_tools"] = cap.Tools
+		out["protocol"] = agentProtocols[target]
+		out["basis"] = cap.Basis
 	}
+	out["billable_call_verified"] = false
+
 	out["state"] = "checked"
 	switch mode {
 	case "ccswitch":
+		if out["ccswitch_handler"] == "other" {
+			return nil, problem("unexpected_protocol_handler")
+		}
 		out["state"] = "import_confirmation_required"
 		q := url.Values{"app": {target}, "key": {strconv.FormatInt(id, 10)}, "model": {model}}
-		out["url"] = a.site + "/keys#tok-import?" + q.Encode()
+		q.Set("group", strconv.FormatInt(cap.Group, 10))
+		q.Set("until", strconv.FormatInt(time.Now().Add(5*time.Minute).Unix(), 10))
+		out["url"] = a.site + "/profile/devices#tok-import?" + q.Encode()
+		out["activated"] = false
+		out["import_verified"] = false
 		out["rollback"] = "在 CC Switch 切回原供应商，确认后移除本次导入项。"
-	case "manual":
-		out["url"] = a.site + "/keys"
-		out["guide"] = a.site + "/docs/INSTALL.md"
+
 	case "direct":
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return nil, storage
+		if e := a.directPreview(id, target, model, out, cap.Tools); e != nil {
+			return nil, e
 		}
-		path, err := a.targetPath(home, id, target)
-		if err != nil {
-			return nil, err
-		}
-		dir := filepath.Dir(path)
-		if target != "project" {
-			rel, err := filepath.Rel(home, dir)
-			if err != nil || rel == "." || !filepath.IsLocal(rel) {
-				return nil, configUnsafe
-			}
-			for cursor := dir; cursor != filepath.Clean(home); cursor = filepath.Dir(cursor) {
-				st, err := os.Lstat(cursor)
-				if os.IsNotExist(err) {
-					continue
-				}
-				if err != nil || !st.IsDir() || !trustedConfigPath(st) {
-					return nil, configUnsafe
-				}
-			}
-		}
-		if target == "codex" {
-			if err = checkCodexBase(dir); err != nil {
-				return nil, err
-			}
-		}
-		old, st, err := readConfig(path)
-		if err != nil {
-			return nil, err
-		}
-		if st != nil {
-			switch target {
-			case "workbuddy":
-				var models []json.RawMessage
-				if json.Unmarshal(old, &models) != nil || models == nil {
-					return nil, configUnsafe
-				}
-			case "claude", "opencode":
-				if _, err = configObject(old); err != nil {
-					return nil, err
-				}
-			case "codex":
-				if _, _, err = codexSettings(old, a.site, model, tokenPath(a.dir, id)); err != nil {
-					return nil, err
-				}
-			}
-		}
-		out["file"] = path
-		out["exists"] = st != nil
-		out["change"] = "create"
-		if st != nil {
-			out["change"] = "merge_or_reuse"
-		}
-		out["credential_conflict_check"] = "before_write"
-		out["next"] = "key_configure"
-		out["rollback"] = "subqcl rollback --target " + target
 	}
 	return out, nil
+}
+func (a app) directPreview(id int64, target, model string, out result, tools *bool) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return storage
+	}
+	path, err := a.targetPath(home, id, target)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(path)
+	if target != "project" {
+		rel, err := filepath.Rel(home, dir)
+		if err != nil || rel == "." || !filepath.IsLocal(rel) {
+			return configUnsafe
+		}
+		for cursor := dir; cursor != filepath.Clean(home); cursor = filepath.Dir(cursor) {
+			st, err := os.Lstat(cursor)
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err != nil || !st.IsDir() || !trustedConfigPath(st) {
+				return configUnsafe
+			}
+		}
+	}
+	if target == "codex" {
+		if err = checkCodexBase(dir); err != nil {
+			return err
+		}
+	}
+	old, st, err := readConfig(path)
+	if err != nil {
+		return err
+	}
+	if st != nil {
+		switch target {
+		case "workbuddy":
+			if _, e := workBuddySettings(old, a.site, model, "", tools); e != nil {
+				return e
+			}
+		case "claude", "opencode":
+			if _, err = configObject(old); err != nil {
+				return err
+			}
+		case "codex":
+			if _, _, err = codexSettings(old, a.site, model, tokenPath(a.dir, id)); err != nil {
+				return err
+			}
+		}
+	}
+	out["file"] = path
+	out["exists"] = st != nil
+	out["change"] = "create"
+	if st != nil {
+		out["change"] = "merge_or_reuse"
+	}
+	out["credential_conflict_check"] = "before_write"
+	out["next"] = "key_configure"
+	out["rollback"] = "subqcl rollback --target " + target
+	return nil
+}
+
+func (a app) matchSnapshot(verify result) error {
+	status, e := a.offline([]string{"gateway_status"})
+	if e != nil {
+		return e
+	}
+	verify["runtime_verified"] = false
+	if verify["mode"] == "direct" {
+		verify["state"] = "not_configured"
+		for _, rec := range status["direct"].([]result) {
+			if rec["file"] != verify["file"] || rec["target"] != verify["target"] || rec["site"] != a.site || rec["state"] != "active" {
+				continue
+			}
+			if rec["model"] != verify["model"] || rec["key_id"] != verify["key_id"] {
+				if verify["state"] == "not_configured" {
+					verify["state"] = "different_configuration"
+				}
+				continue
+			}
+			verify["state"] = "configuration_changed"
+			if rec["files_match"] == true {
+				verify["state"] = "files_verified"
+			}
+			verify["backup_id"] = rec["backup_id"]
+			break
+		}
+	}
+	return nil
 }
