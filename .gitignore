@@ -1,0 +1,6 @@
+/release/
+/subqcl
+
+/npm/*.tgz
+/npm/dist/
+/npm/.staging-*/

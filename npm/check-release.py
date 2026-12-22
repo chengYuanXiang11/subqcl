@@ -1,0 +1,192 @@
+"""Test the actual release tarballs using a disposable, read-only loopback npm registry."""
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import tarfile
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
+
+ROOT = Path(__file__).resolve().parent
+MAIN = json.loads((ROOT / "package.json").read_text())
+VERSION = MAIN["version"]
+DIST = ROOT / "dist" / VERSION
+TARGETS = ("darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "win32-x64")
+DEPS = {"subqcl-" + target: VERSION for target in TARGETS}
+
+
+def check(ok, reason):
+    if not ok:
+        raise RuntimeError(reason)
+
+
+def inspect_packages():
+    check(MAIN.get("optionalDependencies") == DEPS, "Expected five exact-version optional platform packages")
+    check("native/" not in MAIN["files"], "Do not ship all native programs in the launcher")
+    index = json.loads((DIST / "manifest.json").read_text())
+    check(set(index) == set(DEPS) | {"subqcl"}, "Unexpected release package set")
+    pins = json.loads((ROOT / "bin/native-integrity.json").read_text())
+    check(set(pins) == set(TARGETS), "Missing target digest")
+    packages = {}
+    for name in index:
+        path = DIST / f"{name}-{VERSION}.tgz"
+        integrity = "sha512-" + base64.b64encode(hashlib.sha512(path.read_bytes()).digest()).decode()
+        check(index[name] == {"file":path.name, "bytes":path.stat().st_size, "integrity":integrity}, name)
+        with tarfile.open(path) as tar:
+            meta = json.load(tar.extractfile("package/package.json"))
+            check(meta["name"] == name and meta["version"] == VERSION, name)
+            check(not any(meta.get(k) for k in ("scripts", "dependencies", "bundledDependencies")), "Unexpected install behavior")
+            check(meta["repository"] == MAIN["repository"], "Repository mismatch")
+            check(meta["publishConfig"]["tag"] == "beta", "Unexpected tag")
+            if name == "subqcl":
+                check(meta == MAIN and path.stat().st_size < 50000, "Oversized or stale launcher")
+                expected = ["package.json","bin/subqcl.cjs","bin/native-integrity.json","README.md","skill/SKILL.md"]
+                for file in expected:
+                    check(tar.extractfile("package/"+file).read() == ((ROOT.parent if file.startswith("skill/") else ROOT)/file).read_bytes(), file)
+                exe = "bin/subqcl.cjs"
+            else:
+                target = name.removeprefix("subqcl-")
+                system, cpu = target.split("-")
+                check(meta["os"] == [system] and meta["cpu"] == [cpu], "Incorrect platform filter")
+                check(not meta.get("optionalDependencies"), "Nested platform dependencies")
+                exe = "subqcl.exe" if system == "win32" else "subqcl"
+                expected = ["package.json","THIRD_PARTY_NOTICES.txt",exe]
+                payload = tar.extractfile("package/"+exe).read()
+                check(hashlib.sha256(payload).hexdigest() == pins[target], target)
+            check(sorted(tar.getnames()) == sorted("package/"+f for f in expected), "Unexpected files in "+name)
+            check(all(m.isfile() and m.mode & 4 for m in tar), "Unexpected file permissions")
+            check(tar.getmember("package/"+exe).mode & 1, "Executable permission missing")
+        packages[name] = (meta, path, integrity)
+    return packages
+
+
+def run_tests(packages, tmp):
+    downloaded = []
+
+    class Registry(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            path = urlsplit(self.path).path
+            name = path.split("/")[1]
+            if name not in packages:
+                self.send_error(404)
+                return
+            meta, tar, integrity = packages[name]
+            suffix = f"/{name}/-/{tar.name}"
+            if path == "/"+name:
+                dist = {"tarball": registry+suffix, "integrity": integrity}
+                data = json.dumps({"name":name, "dist-tags":{"beta":VERSION},
+                                   "versions":{VERSION:{**meta,"dist":dist}}}).encode()
+                mime = "application/json"
+            elif path == suffix:
+                downloaded.append(name)
+                data = tar.read_bytes()
+                mime = "application/octet-stream"
+            else:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type",mime)
+            self.send_header("Content-Length",str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    with ThreadingHTTPServer(("127.0.0.1",0),Registry) as server:
+        registry = "http://127.0.0.1:"+str(server.server_port)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        env = {"PATH":os.environ["PATH"],"HOME":str(tmp),"npm_config_userconfig":os.devnull,
+               "npm_config_registry":registry+"/","npm_config_update_notifier":"false",
+               "npm_config_fund":"false","npm_config_audit":"false","npm_config_ignore_scripts":"true",
+               "npm_config_fetch_retries":"0","npm_config_globalconfig":str(tmp/"globalrc")}
+
+        def run(*args, error=None):
+            proc = subprocess.run(args, env=env, cwd=tmp, text=True, capture_output=True, timeout=45)
+            if error:
+                check(proc.returncode != 0 and error in proc.stderr, f"Expected {error}: {proc.stderr[:200]}")
+            else:
+                check(proc.returncode == 0, proc.stderr[:350])
+            return proc.stdout.strip()
+
+        def fresh(label):
+            downloaded.clear()
+            env["npm_config_cache"] = str(tmp/("cache-"+label))
+
+        host = run("node","-p","process.platform+'-'+process.arch")
+        check(host in TARGETS, "Unsupported test host")
+        try:
+            for target in TARGETS:
+                fresh(target)
+                system, cpu = target.split("-")
+                prefix = tmp/target
+                run("npm","install","--global","--prefix",prefix,"--os="+system,"--cpu="+cpu,"subqcl@beta")
+                chosen = "subqcl-"+target
+                check(sorted(downloaded) == ["subqcl",chosen], f"{target} fetched {downloaded}")
+                print(target, "tarball bytes", sum(packages[n][1].stat().st_size for n in downloaded))
+            fresh("npx")
+            check(run("npx","--yes","subqcl@beta","--version") == VERSION, "npx failed")
+            check(sorted(downloaded) == ["subqcl","subqcl-"+host], "Unexpected npx downloads")
+            check(json.loads(run("npx","--yes","subqcl@beta","status"))["state"] == "not_authorized","npx status")
+            cli = tmp/host/"bin/subqcl"
+            check(run(cli,"--version")==VERSION,"npm version")
+            info=json.loads(run(cli,"--help"))
+            check(info["site"]=="https://subaihubda.koudingvip.com" and info["version"]==VERSION.split("-")[0] and "login --wait" in info["commands"],"Native help")
+            check(json.loads(run(cli,"status"))["state"]=="not_authorized","Unexpected identity")
+            # Send only offline requests. Stdio must stay free of wrapper output.
+            messages = [
+                {"id":1, "method":"initialize", "params":{"protocolVersion":"2025-03-26",
+                    "clientInfo":{"name":"npm-check","version":"1"},"capabilities":{}}},
+                {"method":"notifications/initialized"},
+                {"id":2, "method":"tools/list","params":{}},
+            ]
+            with subprocess.Popen([cli, "mcp"], cwd=tmp, env=env, text=True,
+                                  stdin=subprocess.PIPE,stdout=subprocess.PIPE) as proc:
+                import select
+                try:
+                    for message in messages:
+                        proc.stdin.write(json.dumps({"jsonrpc":"2.0",**message})+"\n")
+                        proc.stdin.flush()
+                        if "id" not in message:
+                            continue
+                        check(select.select([proc.stdout],[],[],10)[0], "MCP response timed out")
+                        reply = json.loads(proc.stdout.readline())
+                        check(reply.get("id")==message["id"] and "result" in reply, "MCP handshake failed")
+                    names = {tool["name"] for tool in reply["result"]["tools"]}
+                    check({"login_start","login_resume","usage","status","me"} <= names, "MCP tools missing")
+                    print("MCP tools",len(names))
+                    proc.stdin.close()
+                    check(proc.wait(timeout=10)==0, "MCP failed on EOF")
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+            native = tmp/host/"lib/node_modules/subqcl/node_modules"/("subqcl-"+host)
+            (native/"subqcl").write_bytes(b"corrupted fixture")
+            run(cli,"status",error="native_integrity_mismatch")
+            pkg = json.loads((native/"package.json").read_text())
+            (native/"package.json").write_text(json.dumps({**pkg,"version":"0.0.0"}))
+            run(cli,"status",error="native_version_mismatch")
+            # npm 11 may install optional packages in global mode even with
+            # --omit=optional. Check a missing global package independently.
+            native.rename(tmp/"detached")
+            run(cli,"--help",error="native_package_missing")
+            fresh("omit")
+            project = tmp/"omit"
+            project.mkdir()
+            (project/"package.json").write_text('{"name":"omit-test","private":true}')
+            run("npm","install","--prefix",project,"--omit=optional","subqcl@beta")
+            run(project/"node_modules/.bin/subqcl","--help",error="native_package_missing")
+            check(downloaded==["subqcl"],"Unexpected native fetch with --omit=optional")
+            print("Global CLI, npx, missing dependency, version and digest tests passed")
+        finally:
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    packages = inspect_packages()
+    with tempfile.TemporaryDirectory(prefix="subqcl-npm-") as tmp:
+        run_tests(packages, Path(tmp))

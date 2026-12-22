@@ -1,0 +1,469 @@
+// subqcl is a standalone public client. It only stores device-scoped grants.
+// No dashboard credentials, QA configuration or browser automation are used.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"time"
+)
+
+const version = "0.2.5"
+
+// Fixed for each release. Never take a credential destination from a project,
+// an environment variable or the server's token response.
+var origin = "https://subaihubda.koudingvip.com"
+
+type app struct {
+	ctx           context.Context
+	site, dir     string
+	client        *http.Client
+	loginProgress io.Writer // CLI only. Never write progress to MCP stdio.
+}
+type problem string
+
+func (e problem) Error() string { return string(e) }
+
+const (
+	invalid  problem = "invalid_grant"
+	network  problem = "service_unavailable"
+	protocol problem = "unexpected_response"
+	storage  problem = "private_store_unavailable"
+)
+
+type result map[string]any
+type session struct {
+	Site     string
+	Device   string `json:"device_code,omitempty"`
+	Code     string `json:"user_code,omitempty"`
+	URI      string `json:"verification_uri,omitempty"`
+	Interval int64  `json:"interval,omitempty"`
+	TTL      int64  `json:"expires_in,omitempty"`
+	Next     int64  `json:"next,omitempty"`
+	Access   string `json:"access_token,omitempty"`
+	Refresh  string `json:"refresh_token,omitempty"`
+	Until    int64  `json:"access_expires_at,omitempty"`
+	Expires  int64  `json:"expires_at"`
+}
+
+var token = regexp.MustCompile("^[a-f0-9]{32}[.][a-zA-Z0-9_-]{43}$")
+var codePattern = regexp.MustCompile("^[A-Z2-7]{4}-[A-Z2-7]{4}-[A-Z2-7]{4}$")
+var idPattern = regexp.MustCompile("^[a-f0-9]{32}$")
+
+func (a app) request(op, access string, form url.Values, out any) error {
+	var req *http.Request
+	var err error
+	endpoint := a.site + "/api/v1/device/" + op
+	if form != nil {
+		form.Set("client_id", "subqcl")
+		req, err = http.NewRequest("POST", endpoint, strings.NewReader(form.Encode()))
+		if err != nil {
+			return protocol
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	} else {
+		req, err = http.NewRequest("GET", endpoint, nil)
+		if err != nil {
+			return protocol
+		}
+		req.Header.Set("Authorization", "Bearer "+access)
+	}
+	return a.send(req, out)
+}
+func (a app) send(req *http.Request, out any) error {
+	if a.ctx != nil {
+		req = req.WithContext(a.ctx)
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := a.client.Do(req)
+	if err != nil {
+		return network
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == 404 {
+		return problem("device_service_not_deployed")
+	}
+	if resp.StatusCode == 429 {
+		return problem("rate_limited")
+	}
+	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
+		return protocol
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, (2<<20)+1))
+	if err != nil || len(raw) > 2<<20 {
+		return protocol
+	}
+	if resp.StatusCode != 200 {
+		var fail struct {
+			Error problem `json:"error"`
+		}
+		if json.Unmarshal(raw, &fail) == nil {
+			switch fail.Error {
+			case "key_export_required", "operation_failed", "invalid_request", "admin_required", "target_unavailable", "unknown_action", "authorization_pending", "slow_down", "access_denied", "expired_token", "access_expired", "insufficient_scope", invalid, "verification_unavailable":
+				return fail.Error
+			}
+		}
+		return network
+	}
+	if json.Unmarshal(raw, out) != nil {
+		return protocol
+	}
+	return nil
+}
+func (a app) path() string { return filepath.Join(a.dir, "session.json") }
+func (a app) load() (s session, err error) {
+	info, err := os.Lstat(a.path())
+	if os.IsNotExist(err) {
+		return s, nil
+	}
+	if err != nil || !info.Mode().IsRegular() || !private(info) || info.Size() > 4096 {
+		return s, storage
+	}
+	b, err := os.ReadFile(a.path())
+	if err != nil || json.Unmarshal(b, &s) != nil || s.Site != a.site || s.Expires <= 0 {
+		return session{}, storage
+	}
+	if s.Device != "" {
+		if !token.MatchString(s.Device) || !codePattern.MatchString(s.Code) || s.URI != a.site+"/devices" || s.Interval < 1 || s.Interval > 300 || s.Access != "" || s.Refresh != "" {
+			return session{}, storage
+		}
+	} else if !token.MatchString(s.Access) || !token.MatchString(s.Refresh) {
+		return session{}, storage
+	}
+	return s, nil
+}
+func (a app) save(s session) error {
+	s.Site = a.site
+	f, e := os.CreateTemp(a.dir, ".session-")
+	if e != nil {
+		return storage
+	}
+	defer os.Remove(f.Name())
+	e = json.NewEncoder(f).Encode(s)
+	if e == nil {
+		e = f.Sync()
+	}
+	if f.Close() != nil || e != nil || os.Rename(f.Name(), a.path()) != nil {
+		return storage
+	}
+	return nil
+}
+func (a app) revoke(value string) error {
+	var confirmation struct{ Revoked bool }
+	if err := a.request("revoke", "", url.Values{"token": {value}}, &confirmation); err != nil {
+		return err
+	}
+	if !confirmation.Revoked {
+		return protocol
+	}
+	return nil
+}
+func (a app) exchange(s *session) error {
+	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {s.Refresh}}
+	if s.Device != "" {
+		form = url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:device_code"}, "device_code": {s.Device}}
+	}
+	var next session
+	if err := a.request("token", "", form, &next); err != nil {
+		return err
+	}
+	if !token.MatchString(next.Access) || !token.MatchString(next.Refresh) || next.Until <= 0 || next.Expires < next.Until || next.Device != "" {
+		return protocol
+	}
+	if err := a.save(next); err != nil {
+		_ = a.revoke(next.Refresh)
+		return err
+	}
+	*s = next
+	return nil
+}
+func (a app) wait(s *session) error {
+	for {
+		if s.Next >= s.Expires {
+			return problem("expired_token")
+		}
+		ctx := a.ctx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		select {
+		case <-ctx.Done():
+			return problem("cancelled")
+		case <-time.After(time.Until(time.Unix(s.Next, 0))):
+		}
+		if time.Now().Unix() >= s.Expires {
+			return problem("expired_token")
+		}
+		err := a.exchange(s)
+		switch err {
+		case problem("slow_down"):
+			s.Interval += 5
+		case problem("authorization_pending"):
+		default:
+			return err
+		}
+		s.Next = time.Now().Unix() + s.Interval + 1
+		if err = a.save(*s); err != nil {
+			return err
+		}
+	}
+}
+func (a app) query(action string, s session) (result, error) {
+	var data struct {
+		Assistant bool            `json:"assistant"`
+		KeyExport bool            `json:"key_export"`
+		StateName string          `json:"state"`
+		ID        json.RawMessage `json:"id"`
+		Expires   int64           `json:"expires_at"`
+		Balance   json.RawMessage `json:"balance"`
+		Usage     bool            `json:"usage"`
+		Requests  *int64          `json:"requests"`
+		Tokens    *int64          `json:"tokens"`
+		Actual    *float64        `json:"actual_cost"`
+		Currency  string          `json:"currency"`
+	}
+	renew := s.Until <= time.Now().Unix()+15
+	if renew {
+		if err := a.exchange(&s); err != nil {
+			return nil, err
+		}
+	}
+	err := a.request(action, s.Access, nil, &data)
+	if err == problem("access_expired") && !renew {
+		if err = a.exchange(&s); err == nil {
+			err = a.request(action, s.Access, nil, &data)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	switch action {
+	case "me":
+		var id int64
+		if json.Unmarshal(data.ID, &id) != nil || id <= 0 {
+			return nil, protocol
+		}
+		return result{"id": id}, nil
+	case "usage":
+		if data.Requests == nil || data.Tokens == nil || data.Actual == nil || data.Currency != "USD" {
+			return nil, protocol
+		}
+		return result{"requests": *data.Requests, "tokens": *data.Tokens, "actual_cost": *data.Actual, "currency": "USD"}, nil
+	case "balance":
+		var amount *float64
+		if data.Currency != "USD" || json.Unmarshal(data.Balance, &amount) != nil || amount == nil {
+			return nil, protocol
+		}
+		return result{"balance": *amount, "currency": "USD"}, nil
+	default:
+		var id string
+		var balance bool
+		if data.StateName != "active" || json.Unmarshal(data.ID, &id) != nil || !idPattern.MatchString(id) || data.Expires != s.Expires || json.Unmarshal(data.Balance, &balance) != nil {
+			return nil, protocol
+		}
+		scope := []string{"me"}
+		if balance {
+			scope = append(scope, "balance")
+		}
+		if data.Usage {
+			scope = append(scope, "usage")
+		}
+		if data.Assistant {
+			if data.Usage {
+				scope = append(scope, "records")
+			}
+			scope = append(scope, "keys", "models", "paid_chat")
+			if data.KeyExport {
+				scope = append(scope, "key_export")
+			}
+		}
+		return result{"state": "authorized", "device": id[:8], "scope": scope, "expires_at": data.Expires}, nil
+	}
+}
+
+func (a app) run(args []string) (out result, err error) {
+	const bad = problem("invalid_arguments")
+	if len(args) == 2 && args[1] == "--help" {
+		if args[0] == "login" {
+			return result{"command": "login", "site": a.site, "version": version,
+				"modes": result{
+					"--wait":   "Stream a pending verification link as JSON, wait for browser approval, then emit authorized JSON. Existing grants emit only the final status.",
+					"--start":  "Send a visible chat message with verification_uri_complete, verification_uri for manual entry, user_code and expires_at before waiting. If delivery is uncertain, end the turn and resume only after the user confirms web approval.",
+					"--resume": "Wait once for the existing request after delivering the instructions. Never request a callback URL or a code.",
+				}}, nil
+		}
+		spec, ok := lookupCommand(args[0])
+		if !ok {
+			return nil, bad
+		}
+		return spec.help(args[0]), nil
+	}
+	if len(args) == 0 || args[0] == "--help" {
+		return result{"commands": commandNames(), "site": a.site, "version": version, "help": "subqcl <command> --help"}, nil
+	}
+	action := args[0]
+	spec, known := lookupCommand(action)
+	if !known || action == "login_start" || action == "login_resume" {
+		if action != "login" {
+			return nil, bad
+		}
+	}
+	var input result
+	if known {
+		if len(args) > 2 {
+			return nil, bad
+		}
+		raw := "{}"
+		if len(args) == 2 {
+			raw = args[1]
+		}
+		var err error
+		input, err = spec.parse([]byte(raw))
+		if err != nil {
+			return nil, err
+		}
+	}
+	resume, streamLogin := false, false
+	if action == "login" && len(args) > 1 {
+		if len(args) != 2 {
+			return nil, bad
+		}
+		switch args[1] {
+		case "--start", "--no-open":
+		case "--wait":
+			streamLogin = true
+		case "--resume":
+			resume = true
+		default:
+			return nil, bad
+		}
+	}
+	if os.MkdirAll(a.dir, 0700) != nil {
+		return nil, storage
+	}
+	info, e := os.Lstat(a.dir)
+	if e != nil || !info.IsDir() || !private(info) {
+		return nil, storage
+	}
+	unlock, e := lockDir(a.dir)
+	if e != nil {
+		return nil, e
+	}
+	defer unlock()
+	s, e := a.load()
+	if e != nil {
+		return nil, e
+	}
+	defer func() {
+		if err == invalid || err == problem("expired_token") || err == problem("access_denied") {
+			if e := os.Remove(a.path()); e != nil && !errors.Is(e, os.ErrNotExist) {
+				err = storage
+			}
+		}
+	}()
+	if s.Expires > 0 && s.Expires <= time.Now().Unix() && action != "revoke" {
+		if os.Remove(a.path()) != nil {
+			return nil, storage
+		}
+		s = session{}
+	}
+	if s.Expires == 0 {
+		if action == "status" || action == "revoke" {
+			return result{"state": "not_authorized"}, nil
+		}
+		if action != "login" || resume {
+			return nil, problem("login_required")
+		}
+		if e = a.request("code", "", url.Values{}, &s); e != nil {
+			return nil, e
+		}
+		if s.URI != a.site+"/devices" || !token.MatchString(s.Device) || !codePattern.MatchString(s.Code) || s.TTL <= 0 || s.TTL > 600 || s.Interval < 1 || s.Interval > 60 || s.Access != "" || s.Refresh != "" {
+			return nil, protocol
+		}
+		now := time.Now().Unix()
+		s.Expires = now + s.TTL
+		s.Next = now + s.Interval + 1
+		if e = a.save(s); e != nil {
+			_ = a.revoke(s.Device)
+			return nil, e
+		}
+	}
+	if action == "revoke" {
+		value := s.Refresh
+		if s.Device != "" {
+			value = s.Device
+		}
+		if e = a.revoke(value); e != nil {
+			return nil, e
+		}
+		if os.Remove(a.path()) != nil {
+			return nil, storage
+		}
+		return result{"state": "revoked"}, nil
+	}
+	if s.Device != "" {
+		if action != "login" && action != "status" {
+			return nil, problem("authorization_pending")
+		}
+		if !resume {
+			pending := result{"state": "authorization_pending", "user_code": s.Code, "verification_uri": s.URI, "verification_uri_complete": s.URI + "#code=" + s.Code, "expires_at": s.Expires}
+			if !streamLogin {
+				return pending, nil
+			}
+			// Publish the user-facing fields before blocking. The device secret stays local.
+			if a.loginProgress == nil || json.NewEncoder(a.loginProgress).Encode(pending) != nil {
+				return nil, problem("handoff_failed")
+			}
+		}
+		if e = a.wait(&s); e != nil {
+			return nil, e
+		}
+	}
+	if action == "login" {
+		action = "status"
+	}
+	if known && spec.extra {
+		return a.execute(action, input, &s)
+	}
+	return a.query(action, s)
+}
+func main() {
+	home, e := os.UserHomeDir()
+	if e != nil || !filepath.IsAbs(home) {
+		fmt.Fprintln(os.Stderr, `{"error":"private_store_unavailable"}`)
+		os.Exit(1)
+	}
+	a := app{site: origin, dir: filepath.Join(home, ".config", "subqcl"), client: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	if len(os.Args) == 2 && os.Args[1] == "mcp" {
+		if e := a.serve(); e != nil {
+			fmt.Fprintln(os.Stderr, "mcp stopped")
+			os.Exit(1)
+		}
+		return
+	}
+	a.loginProgress = os.Stdout
+	args := os.Args[1:]
+	if len(args) == 2 && args[1] == "-" {
+		buf, e := io.ReadAll(io.LimitReader(os.Stdin, 131073))
+		if e != nil || len(buf) > 131072 {
+			os.Exit(1)
+		}
+		args[1] = string(buf)
+	}
+	out, err := a.run(args)
+	if err != nil {
+		json.NewEncoder(os.Stderr).Encode(commandError(args[0], err))
+		os.Exit(1)
+	}
+	json.NewEncoder(os.Stdout).Encode(out)
+}

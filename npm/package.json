@@ -1,0 +1,43 @@
+{
+  "name": "subqcl",
+  "version": "0.2.5-beta.0",
+  "description": "TOK development-site CLI and local stdio MCP server with device authorization",
+  "license": "UNLICENSED",
+  "bin": {
+    "subqcl": "bin/subqcl.cjs"
+  },
+  "files": [
+    "bin/subqcl.cjs",
+    "bin/native-integrity.json",
+    "skill/SKILL.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "os": [
+    "darwin",
+    "linux",
+    "win32"
+  ],
+  "cpu": [
+    "arm64",
+    "x64"
+  ],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public",
+    "tag": "beta"
+  },
+  "optionalDependencies": {
+    "subqcl-darwin-arm64": "0.2.5-beta.0",
+    "subqcl-darwin-x64": "0.2.5-beta.0",
+    "subqcl-linux-arm64": "0.2.5-beta.0",
+    "subqcl-linux-x64": "0.2.5-beta.0",
+    "subqcl-win32-x64": "0.2.5-beta.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chengYuanXiang11/subqcl.git"
+  },
+  "homepage": "https://github.com/chengYuanXiang11/subqcl#readme"
+}
