@@ -37,20 +37,27 @@ func gatewayMethods(target string) []string {
 
 // A leftover data directory does not imply an installed application.
 // Never read the manager database or invoke its URL handler during discovery.
-func switchStatus() (string, bool) {
+func (a app) switchStatus() (string, bool) {
 	home, e := os.UserHomeDir()
 	var profile bool
 	if e == nil {
 		st, err := os.Lstat(filepath.Join(home, ".cc-switch"))
 		profile = err == nil && st.IsDir()
 	}
+	if a.switchLookup != nil {
+		return a.switchLookup(), profile
+	}
 	return registeredSwitch(), profile
 }
-func reportSwitch(out result) {
-	state, profile := switchStatus()
+func (a app) reportSwitch(out result) {
+	state, profile := a.switchStatus()
 	out["ccswitch_profile_present"] = profile
 	out["ccswitch_handler"] = state
 	out["ccswitch_detected"] = state == "registered"
+	if state != "registered" {
+		out["ccswitch_install_url"] = "https://github.com/farion1231/cc-switch/releases"
+		out["ccswitch_hint"] = "无法确认 CC Switch 协议归属。请先核实安装及注册，或改选直连或手动说明。"
+	}
 	if state == "missing" {
 		out["ccswitch_hint"] = "系统未注册 CC Switch 导入协议。请先安装或打开 CC Switch 完成注册，再继续。"
 	}
@@ -143,42 +150,19 @@ func (a app) gatewayStatus() (result, error) {
 		if s.State == "reverted" {
 			continue
 		}
-		matches := true
-		if s.Token != "" {
-			home, e := os.UserHomeDir()
-			if e != nil || s.Token != tokenPath(a.dir, s.KeyID) || checkSetupParent(home, s.Token, false) != nil {
-				matches = false
-			} else {
-				token, st, err := readConfig(s.Token)
-				if err != nil || st == nil || !private(st) || digest(token) != s.TokenDigest {
-					matches = false
-				}
-			}
-		}
-		for _, f := range s.Files {
-			parent, e := filepath.EvalSymlinks(filepath.Dir(f.Path))
-			if e != nil || parent != f.Parent {
-				matches = false
-				break
-			}
-			b, info, e := readConfig(f.Path)
-			if e != nil || info == nil || !private(info) || digest(b) != f.After {
-				matches = false
-				break
-			}
-		}
+		matches := a.matchesSnapshot(s)
 		if strings.HasPrefix(s.Target, "assistant-") {
 			assistants = append(assistants, result{"target": s.Target, "backup_id": s.ID, "files_match": matches})
 			continue
 		}
-		rows = append(rows, result{"file": s.ConfigPath, "key_id": s.KeyID, "target": s.Target, "model": s.Model, "site": s.Site, "state": s.State, "files_match": matches, "backup_id": s.ID, "restore_file": s.Launcher})
+		rows = append(rows, result{"file": s.ConfigPath, "group_id": s.GroupID, "key_id": s.KeyID, "target": s.Target, "model": s.Model, "site": s.Site, "state": s.State, "files_match": matches, "entry_matches": matches || a.entryMatches(s), "backup_id": s.ID, "restore_file": s.Launcher})
 	}
 	prefs, e := a.preferences()
 	if e != nil {
 		return nil, e
 	}
 	out := result{"preferences": prefs, "site": a.site, "direct": rows, "assistant_installations": assistants, "runtime_verified": false}
-	reportSwitch(out)
+	a.reportSwitch(out)
 	return out, nil
 }
 
@@ -201,13 +185,28 @@ func (a app) gatewayCheck(in result, s *session) (result, error) {
 	}
 	out := result{"target": target, "choices": methods, "site": a.site, "writes": false}
 	if mode == "" || mode == "ccswitch" {
-		reportSwitch(out)
+		a.reportSwitch(out)
+	}
+	if (mode == "" || mode == "ccswitch") && slices.Contains(methods, "ccswitch") && out["ccswitch_handler"] != "registered" {
+		methods = slices.DeleteFunc(methods, func(m string) bool { return m == "ccswitch" })
+		out["choices"] = methods
+		if slices.Contains(methods, "direct") {
+			out["recommended"] = "direct"
+		}
+		if mode == "ccswitch" {
+			out["state"] = "ccswitch_unavailable"
+			out["mode"] = mode
+			return out, nil
+		}
 	}
 	if mode == "" {
 		out["state"] = "choose_method"
 		prefs, e := a.preferences()
 		if e != nil {
 			return nil, e
+		}
+		if prefs[target] != "" {
+			out["saved_preference"] = prefs[target]
 		}
 		if slices.Contains(methods, prefs[target]) {
 			out["preference"] = prefs[target]
@@ -244,6 +243,8 @@ func (a app) gatewayCheck(in result, s *session) (result, error) {
 	out["model"] = model
 	out["model_check"] = verification
 	if cap.Group > 0 {
+		out["key_name"] = cap.KeyName
+		out["group_name"] = cap.GroupName
 		out["group_id"] = cap.Group
 		out["supports_tools"] = cap.Tools
 		out["protocol"] = agentProtocols[target]
@@ -254,16 +255,14 @@ func (a app) gatewayCheck(in result, s *session) (result, error) {
 	out["state"] = "checked"
 	switch mode {
 	case "ccswitch":
-		if out["ccswitch_handler"] == "other" {
-			return nil, problem("unexpected_protocol_handler")
-		}
 		out["state"] = "import_confirmation_required"
 		q := url.Values{"app": {target}, "key": {strconv.FormatInt(id, 10)}, "model": {model}}
 		q.Set("group", strconv.FormatInt(cap.Group, 10))
 		q.Set("until", strconv.FormatInt(time.Now().Add(5*time.Minute).Unix(), 10))
 		out["url"] = a.site + "/profile/devices#tok-import?" + q.Encode()
-		out["activated"] = false
-		out["import_verified"] = false
+		out["activation_state"] = "unknown"
+		out["import_state"] = "not_confirmed"
+		out["verification_source"] = "protocol_registration_only"
 		out["rollback"] = "在 CC Switch 切回原供应商，确认后移除本次导入项。"
 
 	case "direct":
@@ -318,7 +317,7 @@ func (a app) directPreview(id int64, target, model string, out result, tools *bo
 				return err
 			}
 		case "codex":
-			if _, _, err = codexSettings(old, a.site, model, tokenPath(a.dir, id)); err != nil {
+			if _, _, err = codexSettings(old, a.site, model, a.clientToken(id, target, path)); err != nil {
 				return err
 			}
 		}
@@ -340,6 +339,13 @@ func (a app) matchSnapshot(verify result) error {
 	if e != nil {
 		return e
 	}
+	if verify["mode"] == "ccswitch" {
+		delete(verify, "url")
+		if verify["state"] == "import_confirmation_required" {
+			verify["state"] = "client_confirmation_needed"
+		}
+		return nil
+	}
 	verify["runtime_verified"] = false
 	if verify["mode"] == "direct" {
 		verify["state"] = "not_configured"
@@ -354,7 +360,7 @@ func (a app) matchSnapshot(verify result) error {
 				continue
 			}
 			verify["state"] = "configuration_changed"
-			if rec["files_match"] == true {
+			if rec["files_match"] == true || rec["entry_matches"] == true {
 				verify["state"] = "files_verified"
 			}
 			verify["backup_id"] = rec["backup_id"]
@@ -362,4 +368,33 @@ func (a app) matchSnapshot(verify result) error {
 		}
 	}
 	return nil
+}
+
+func (a app) matchesSnapshot(s snapshot) bool {
+	matches := true
+	if s.Token != "" {
+		home, e := os.UserHomeDir()
+		if e != nil || !a.validCredentialPath(s) || checkSetupParent(home, s.Token, false) != nil {
+			matches = false
+		} else {
+			token, st, err := readConfig(s.Token)
+			if err != nil || st == nil || !private(st) || digest(token) != s.TokenDigest {
+				matches = false
+			}
+		}
+	}
+	for _, f := range s.Files {
+		parent, e := filepath.EvalSymlinks(filepath.Dir(f.Path))
+		if e != nil || parent != f.Parent {
+			matches = false
+			break
+		}
+		b, info, e := readConfig(f.Path)
+		if e != nil || info == nil || !private(info) || digest(b) != f.After {
+			matches = false
+			break
+		}
+	}
+
+	return matches
 }

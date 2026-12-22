@@ -19,13 +19,16 @@ import (
 	"time"
 )
 
-const version = "0.5.0"
+const version = "0.6.0"
 
 // Fixed for each release. Never take a credential destination from a project,
 // an environment variable or the server's token response.
 var origin = "https://subaihubda.koudingvip.com"
 
 type app struct {
+	boundGroup    int64
+	selectedToken string
+	switchLookup  func() string
 	ctx           context.Context
 	site, dir     string
 	client        *http.Client
@@ -113,7 +116,7 @@ func (a app) send(req *http.Request, out any) error {
 		}
 		if json.Unmarshal(raw, &fail) == nil {
 			switch fail.Error {
-			case "model_unavailable", "protocol_unverified", "capabilities_unavailable", "configuration_busy", "key_disabled", "key_expired", "key_quota_exhausted", "key_rejected", "ip_restricted", "insufficient_balance", "subscription_expired", "group_unavailable", "gateway_forbidden", "gateway_unavailable", "invalid_model_list", "pricing_unavailable", "key_export_required", "operation_failed", "invalid_request", "admin_required", "target_unavailable", "unknown_action", "authorization_pending", "slow_down", "access_denied", "expired_token", "access_expired", "insufficient_scope", invalid, "verification_unavailable":
+			case "configuration_expired", "configuration_changed", "probe_budget_exceeded", "gateway_timeout", "gateway_invalid_request", "protocol_mismatch", "model_unavailable", "protocol_unverified", "capabilities_unavailable", "configuration_busy", "key_disabled", "key_expired", "key_quota_exhausted", "key_rejected", "ip_restricted", "insufficient_balance", "subscription_expired", "group_unavailable", "gateway_forbidden", "gateway_unavailable", "invalid_model_list", "pricing_unavailable", "key_export_required", "operation_failed", "invalid_request", "admin_required", "target_unavailable", "unknown_action", "authorization_pending", "slow_down", "access_denied", "expired_token", "access_expired", "insufficient_scope", invalid, "verification_unavailable":
 				return fail.Error
 			}
 		}
@@ -346,9 +349,37 @@ func (a app) run(args []string) (out result, err error) {
 	}
 	if len(args) > 0 && (args[0] == "backup" || args[0] == "rollback" || args[0] == "gateway") {
 		if len(args) == 2 && args[1] == "--help" {
-			return result{"usage": []string{"gateway status", "gateway connect '<json>'", "gateway verify ['<json>']", "gateway disconnect --target <client>", "gateway remember <target> direct|ccswitch|manual|clear", "gateway check '<json>'", "backup list", "rollback [--target client | --id backup_id]"}}, nil
+			return result{"usage": []string{"gateway status", "gateway wait <request_id>", "gateway rotate '<json>' [--wait]", "gateway diagnose <target> [backup_id]", "gateway probe <target> [backup_id] [--wait]", "gateway connect '<json>' [--wait]", "gateway verify ['<json>']", "gateway disconnect --target <client>", "gateway remember <target> direct|ccswitch|manual|clear", "gateway check '<json>'", "backup list", "rollback [--target client | --id backup_id]"}}, nil
 		}
 		if args[0] == "gateway" {
+			if len(args) >= 4 && args[len(args)-1] == "--wait" && (args[1] == "connect" || args[1] == "rotate" || args[1] == "probe") {
+				if a.loginProgress == nil || len(args) > 5 {
+					return nil, bad
+				}
+				r, e := a.run(args[:len(args)-1])
+				if e != nil || r["state"] != "confirmation_required" {
+					return r, e
+				}
+				id, ok := r["request_id"].(string)
+				if !ok || json.NewEncoder(a.loginProgress).Encode(r) != nil {
+					return nil, problem("handoff_failed")
+				}
+				return a.waitApproval(id)
+			}
+			if len(args) == 3 && args[1] == "rotate" {
+				return a.run([]string{"gateway_rotate", args[2]})
+			}
+			if len(args) == 3 && args[1] == "wait" {
+				return a.waitApproval(args[2])
+			}
+			if (len(args) == 3 || len(args) == 4) && (args[1] == "diagnose" || args[1] == "probe") {
+				in := result{"target": args[2]}
+				if len(args) == 4 {
+					in["backup_id"] = args[3]
+				}
+				body, _ := json.Marshal(in)
+				return a.run([]string{"gateway_" + args[1], string(body)})
+			}
 			if len(args) == 4 && args[1] == "disconnect" && args[2] == "--target" && slices.Contains(gatewayMethods(args[3]), "direct") {
 				return a.offline([]string{"rollback", "--target", args[3]})
 			}

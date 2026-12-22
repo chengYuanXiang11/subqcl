@@ -22,6 +22,8 @@ type recoveryFile struct {
 	MCPField, MCPDigest                 string
 }
 type snapshot struct {
+	EntryDigest                                     string
+	GroupID                                         int64
 	ConfigPath, TokenDigest                         string
 	KeyID                                           int64
 	ID, Target, Model, Site, Token, State, Launcher string
@@ -148,13 +150,19 @@ func (a app) applyChanges(out result, token string, changes []change) (result, e
 	model, _ := out["model"].(string)
 	keyID, _ := out["key_id"].(int64)
 	configPath, _ := out["file"].(string)
-	s := snapshot{ConfigPath: configPath, KeyID: keyID, ID: hex.EncodeToString(r[:]), Target: target, Model: model, Site: a.site, Created: time.Now().UnixNano(), Token: token, State: "prepared"}
+	s := snapshot{GroupID: a.boundGroup, ConfigPath: configPath, KeyID: keyID, ID: hex.EncodeToString(r[:]), Target: target, Model: model, Site: a.site, Created: time.Now().UnixNano(), Token: token, State: "prepared"}
 	for _, c := range changes {
 		parent, e := filepath.EvalSymlinks(filepath.Dir(c.path))
 		if e != nil {
 			return nil, configUnsafe
 		}
 		f := recoveryFile{Path: c.path, Parent: parent, After: digest(c.after)}
+		if target == "workbuddy" && c.path == configPath {
+			s.EntryDigest = workBuddyEntryDigest(c.after, model)
+			if s.EntryDigest == "" {
+				return nil, configConflict
+			}
+		}
 		if strings.HasPrefix(target, "assistant-") && filepath.Ext(c.path) == ".json" {
 			field := "mcpServers"
 			if target == "assistant-opencode" {

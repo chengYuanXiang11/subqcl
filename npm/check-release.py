@@ -141,7 +141,7 @@ def run_tests(packages, tmp):
             for host_client in ("codex","claude","workbuddy","gemini","cursor","opencode"):
                 installed=json.loads(run(cli,"install","--client",host_client))
                 check(installed.get("changed") and installed["session_tools"]=="unknown", "host state was overstated")
-                check(json.loads(run(cli,"mcp","check","--client",host_client))["tools"]==35,"MCP discovery")
+                check(json.loads(run(cli,"mcp","check","--client",host_client))["tools"]==39,"MCP discovery")
                 check(not json.loads(run(cli,"install","--client",host_client))["changed"],"installer not idempotent")
                 check(json.loads(run(cli,"rollback","--id",installed["backup_id"]))["state"]=="restored","rollback")
             print("Six client profiles installed, probed and rolled back")
@@ -165,7 +165,7 @@ def run_tests(packages, tmp):
                         reply = json.loads(proc.stdout.readline())
                         check(reply.get("id")==message["id"] and "result" in reply, "MCP handshake failed")
                     names = {tool["name"] for tool in reply["result"]["tools"]}
-                    check({"login_start","login_resume","usage","status","me","model_capabilities","gateway_check","gateway_status"} <= names, "MCP tools missing")
+                    check({"login_start","login_resume","usage","status","me","model_capabilities","gateway_check","gateway_status","gateway_diagnose","gateway_probe","gateway_rotate","approval_status"} <= names, "MCP tools missing")
                     print("MCP tools",len(names))
                     proc.stdin.close()
                     check(proc.wait(timeout=10)==0, "MCP failed on EOF")

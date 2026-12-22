@@ -83,7 +83,7 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	// The recovery launcher copies this test executable instead of the installed binary.
-	if len(os.Args) == 4 && os.Args[1] == "rollback" && os.Args[2] == "--id" {
+	if len(os.Args) == 4 && os.Args[1] == "rollback" && os.Args[2] == "--id" && os.Getenv("SUBQCL_TEST_TLS") == "" {
 		main()
 		os.Exit(0)
 	}

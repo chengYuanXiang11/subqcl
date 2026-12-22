@@ -133,6 +133,7 @@ func TestCorruptBackupBlocksRestore(t *testing.T) {
 }
 func TestGatewayPaths(t *testing.T) {
 	a, path := targetFixture(t, "workbuddy", "[]")
+	a.switchLookup = func() string { return "registered" }
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -186,7 +187,7 @@ func TestGatewayPreferenceDoesNotApply(t *testing.T) {
 		t.Fatal(e)
 	}
 	out, e := a.gatewayCheck(result{"target": "workbuddy"}, nil)
-	if e != nil || out["preference"] != "ccswitch" || out["state"] != "choose_method" {
+	if e != nil || out["saved_preference"] != "ccswitch" || out["state"] != "choose_method" {
 		t.Fatal(out, e)
 	}
 	if _, e = a.run([]string{"gateway", "remember", "workbuddy", "clear"}); e != nil {

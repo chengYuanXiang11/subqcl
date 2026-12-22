@@ -24,7 +24,8 @@ var skillSource []byte
 // Previous signed-off release contents. Local edits are never replaced.
 func knownSkill(b []byte) bool {
 	switch digest(b) {
-	case "28eb66eea3da312804ea3d0298c0b21fd6a054594d66c66e609684b687efc757",
+	case "6ea6d861d5ef378540fe935de75317f3d94a55f234b545096f5ae755cc1ff216",
+		"28eb66eea3da312804ea3d0298c0b21fd6a054594d66c66e609684b687efc757",
 		"054bb010036be9ea792633749174a578d1136700c2079588c26f4edcb74bff75",
 		"18f8e571fafc05501d6c85b5dcb9f709da286324041ea8e67edd856b1c410e13":
 		return true

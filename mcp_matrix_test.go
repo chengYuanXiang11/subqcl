@@ -315,6 +315,20 @@ func TestMCPStdioMatrix(t *testing.T) {
 		}
 		check(call(step.name, step.args, "", req), step.reply)
 	}
+	const reqID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const targetOnly = `{"target":"workbuddy"}`
+	expected := fmt.Sprintf(`{"target":"workbuddy","model":"demo","key_id":55,"group_id":7,"credential_digest":"%s"}`, digest([]byte(testConfigKey)))
+	diag := call("gateway_diagnose", targetOnly, "", exchange{"actions/connection_check", expected, `{"target":"workbuddy","model":"demo","key_id":55,"group_id":7,"state":"gateway_visible","history":"no_matching_record"}`})
+	backupID := diag["backup_id"].(string)
+	probeArgs := strings.TrimSuffix(expected, "}") + `,"binding":"` + backupID + `"}`
+	rotateArgs := `{"target":"workbuddy","key_id":70,"backup_id":"` + backupID + `"}`
+	rotateCaps := exchange{catalog.path, `{"key_id":70,"model":"demo"}`, `{"key_id":70,"group_id":7,"model":"demo","basis":"key_group","candidate_endpoints":["chat"]}`}
+	call("gateway_rotate", rotateArgs, "", rotateCaps, exchange{reveal, `{"target":"workbuddy","model":"demo","key_id":70,"previous_key_id":55,"binding":"` + backupID + `"}`, `{"request":{"binding":"` + backupID + `","request_id":"` + reqID + `","purpose":"rotate","state":"pending","key_id":70,"previous_key_id":55,"target":"workbuddy","model":"demo","until":4102444800}}`})
+	call("gateway_probe", targetOnly, "", exchange{"actions/probe_once", probeArgs, `{"request":{"binding":"` + backupID + `","request_id":"` + reqID + `","purpose":"probe","state":"pending","key_id":55,"target":"workbuddy","model":"demo","until":4102444800}}`})
+	call("approval_status", `{"request_id":"`+reqID+`"}`, "", exchange{"actions/approval_status", `{"request_id":"` + reqID + `"}`, `{"request_id":"` + reqID + `","purpose":"probe","state":"pending","key_id":55,"target":"workbuddy","model":"demo","until":4102444800}`})
+	call("gateway_diagnose", "{}", "invalid_arguments")
+	call("gateway_probe", "{}", "invalid_arguments")
+	call("approval_status", "{}", "invalid_arguments")
 	call("gateway_status", "{}", "")
 	call("gateway_check", `{"target":"codex"}`, "")
 	// A failed paid request must not be replayed or echo the upstream error.

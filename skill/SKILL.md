@@ -5,9 +5,22 @@ description: 使用 TOK 开发站的个人账号查今日用量、余额、模�
 
 # TOK 个人助手
 
-## 0.5.0 安装、诊断和网关
+## 接入完成后与故障排查
 
-- 仅在用户明确要求安装时，使用 `subqcl install --client workbuddy`，或 `npx --yes subqcl@0.5.0-beta.0 install --client workbuddy`。把 workbuddy 换成实际宿主，支持 codex、claude、workbuddy、gemini、opencode、cursor。没有唯一宿主时先询问，不扫描其他客户端。T3 的 MCP 注册交给宿主工具。安装助手不改模型、不自动收费。
+- 用户要求只更新已接入客户端的密钥时，保留目标和模型，禁止重新安装。先查 gateway status，核对当前 files_match=true 的 backup_id，WorkBuddy 多模型时仅可按明确的模型和 entry_matches=true 的条目选择。调用 gateway_rotate 或 `subqcl gateway rotate '{"target":"workbuddy","backup_id":"<当前恢复点>","key_id":181}'`，新编号必须由本人指定，原编号重置时传原编号。展示新旧编号和一次性确认链接并运行 wait_command。此操作不创建、重置或停用服务端密钥。手工或 CC Switch 配置由原管理方更新。离线回退只恢复文件，已停用的密钥无法恢复使用。
+
+- 密钥编号 key_id、用户自定义密钥名 key_name、分组 group_name 和模型 ID model_id 分栏展示。名称仅作标签。新接入先按完整模型 ID 调 available_models，核对 selection.candidates，more 时继续翻页，部分失败不能推断唯一。若有多个候选，展示编号、名称和分组请用户选择，不按名字、列表顺序或推测折扣选。排障优先沿用当前客户端已配置的编号，另选密钥属于切换配置，须本人明确选择。
+
+- 遇到卡住、没有响应、测试连接或费用异常，先用 `subqcl gateway diagnose workbuddy`，按实际客户端替换。也可用 gateway_diagnose。仅使用匹配该客户端、站点和文件的恢复点。多个恢复点先核对 gateway status，按用户确认的 backup_id 查询。禁止从 .zshrc、环境变量、别的客户端找替代密钥，禁止改用其他分组测试。无法确定时停止。
+- 能逐行显示 CLI 输出时，可使用 `subqcl gateway connect '<直连 JSON>' --wait`，先发出首行授权链接，该进程会等待并继续，无需再启动第二个等待命令。
+- 直接配置返回 confirmation_required 后，立即将 url 作为「打开 TOK 授权页面」可点击链接发给用户，注明设备、密钥编号、模型、有效期和点击「允许一次并继续配置」。随即执行 `subqcl gateway wait <request_id>`，无需聊天回复批准。不能持续等待的宿主保留原申请，再次交互时用原 wait_command 继续。仅有本地 MCP 的宿主用 approval_status 检查，approved 后仅用同一 request_id、原参数调用一次对应工具。拒绝、超时或冲突要停止。
+- 写入后自动检查已配置目标的凭据、模型可见性和协议。分开汇报文件、post_check、运行时与实测状态。只读检查无需付费。向用户提供可选的「测试一次」和 rollback 恢复命令。用户明确要求实测时运行 `subqcl gateway probe workbuddy`，只展示请求对应的付费确认页和预估费用，确认后由 wait_command 完成。一次固定短消息，最多请求 16 个输出 Token，预估超过 USD 0.01 或价格不可用时停止；实际费用按用量结算。不需要长期开通付费调用。超时或结果不明不要重试、换 Key 或改用 chat。
+- history 只覆盖该密钥和模型最近 15 分钟的匹配记录，检查 HTTP 状态、阶段、首 Token 耗时和流式标记。no_matching_record、unavailable、not_permitted 分别表示暂无记录、监控不可用、未授权查询。不能把没有记录当作费用为零或请求未到达。网关测试不能证明宿主已加载或流式工具可用。客户端排队卡住时建议停止当前轮次、恢复原模型并新开会话。
+- CC Switch 仅在 ccswitch_handler=registered 时提供导入。未注册或未知时先给出可用的直连选项、官方安装页面（用户同意后安装并启动再检查）或手动说明。未知归属不得传递密钥，不自动改走直连。只有客户端确认后才能说已导入或启用。
+
+## 0.6.0 安装、诊断和网关
+
+- 仅在用户明确要求安装时，使用 `subqcl install --client workbuddy`，或 `npx --yes subqcl@0.6.0-beta.0 install --client workbuddy`。把 workbuddy 换成实际宿主，支持 codex、claude、workbuddy、gemini、opencode、cursor。没有唯一宿主时先询问，不扫描其他客户端。T3 的 MCP 注册交给宿主工具。安装助手不改模型、不自动收费。
 - `subqcl setup --client workbuddy` 会安装并复用或发起设备授权。若返回 connection.state=authorization_pending，立即按下文展示本次配对信息，不要再次申请。若已配对，沿用原身份。
 - 可单独运行 skills install、skills sync、mcp install、mcp repair、mcp check 或 doctor，均支持 --client。只同步已知旧版本，保留自定义 Skill 及同名第三方服务。有冲突就停止，不删除其他服务。update --check 查询 npm beta；update 只升级 npm 全局安装，完成后重跑 install 同步选定宿主。
 - 本地 MCP 握手、工具列表及只读检查通过，仍需宿主会话能实际调用才算加载。明确已授权且仅本地工具未加载时，直接用 CLI 完成原查询，简述结果。有必要才提示重开会话。远程 MCP 不借用本地授权。不要把服务启动或配置成功说成已在当前会话加载。
@@ -41,7 +54,7 @@ description: 使用 TOK 开发站的个人账号查今日用量、余额、模�
 
 ## CLI 设备授权
 
-1. 先用 `subqcl --help` 确认目标站点和实际可用命令。用户要求安装且缺少程序时优先使用 `npm install -g subqcl@0.5.0-beta.0 --include=optional --ignore-scripts --registry=https://registry.npmjs.org/`。无 Node.js 时从 https://subaihubda.koudingvip.com/downloads/subqcl/manifest.json 选择当前系统和 CPU 匹配的同目录安装包，先核对 SHA-256，后解压到个人目录。无匹配版本或校验失败就停止。原生程序无需 Node.js 或项目源码。
+1. 先用 `subqcl --help` 确认目标站点和实际可用命令。用户要求安装且缺少程序时优先使用 `npm install -g subqcl@0.6.0-beta.0 --include=optional --ignore-scripts --registry=https://registry.npmjs.org/`。无 Node.js 时从 https://subaihubda.koudingvip.com/downloads/subqcl/manifest.json 选择当前系统和 CPU 匹配的同目录安装包，先核对 SHA-256，后解压到个人目录。无匹配版本或校验失败就停止。原生程序无需 Node.js 或项目源码。
 2. 运行 `subqcl status`。authorized 直接到第 4 步。authorization_pending 复用它返回的配对信息。只有 not_authorized 且用户要求连接时才新建申请。
 3. 新申请单独运行 `subqcl login --start`。以下通知规则也适用于已有配对和本地 MCP 的 login_start，后者等待时使用 login_resume。
 
@@ -79,7 +92,7 @@ description: 使用 TOK 开发站的个人账号查今日用量、余额、模�
 ## 已有 API 密钥与模型
 
 - 先分清任务。仅查用量、查模型和通过 chat 调用模型无需读取密钥。只问如何手动复制时，给出 [API 密钥管理](https://subaihubda.koudingvip.com/keys)，由本人按编号和分组点「使用密钥」。不要索取原文或让用户贴回配置。
-- 本地 key_configure 使用单次申请。confirmation_required 时展示返回的本站 /profile/devices 链接、有效期、名称、Key 编号、目标和模型。密钥原文会交付给这台设备，保存后撤销设备不等于停用密钥。本人确认后用原参数继续一次，拒绝、过期或冲突则停止。不要要求开启全量读取。
+- 本地 key_configure 使用单次申请。confirmation_required 时展示返回的本站 /profile/devices 链接、有效期、名称、Key 编号、目标和模型。密钥原文会交付给这台设备，保存后撤销设备不等于停用密钥。展示链接后运行 wait_command 等待本人网页确认，拒绝、过期或冲突则停止。不要要求开启全量读取。
 - CLI 和 MCP 的 keys、key_create 都只返回摘要，不返回明文。用户明确要求新建并配置时，创建一次，用返回的 id 执行 key_configure，配置失败不能重复创建。泄露过的密钥请本人轮换，不复述、不测试。
 - 查某密钥支持的模型时用 `subqcl keys`（可选 `{"page":2}`，每页 50 条，按 total 判断是否继续）。用 `subqcl groups` 核对分组。例：列表中 id 为 12，运行 `subqcl models '{"key_id":12}'`。将 12 换成实际编号。不要把 id、group_id 或模型名当作参数名。MCP 使用同名工具及相同参数。多把同名密钥按 ID 和分组区分，选用有歧义时询问。精确匹配模型 ID，列表可见不保证实际请求成功，未经要求不发付费请求。
 - 遇到 invalid_arguments 读 usage 或运行 `subqcl keys --help`、`subqcl models --help` 等相应帮助，MCP 查 inputSchema。只纠正参数明确的只读请求，不遍历文件、使用 strings 分析二进制或试探凭据。
@@ -88,7 +101,7 @@ description: 使用 TOK 开发站的个人账号查今日用量、余额、模�
 
 安装助手和改变模型请求去向是两个步骤。查用量、钱包或账单时不要修改模型配置。只有用户明确要接入网关时才进入以下流程。
 
-1. 先运行 `subqcl gateway status`。仅报告已知恢复点和配置状态。ccswitch_profile_present 只代表历史目录；ccswitch_handler 为 missing、unknown 或 other 时请先由本人确认应用安装和协议注册，不要自动执行导入。检测到 CC Switch 不等于它正在管理当前客户端。询问「直接配置当前客户端、交给 CC Switch 管理，还是只看手动接入说明？」有明确选择时沿用。不要同时使用两种管理方式。已有 CC Switch 管理时优先推荐它。用户明确要求记住选择时可运行 `subqcl gateway remember codex ccswitch`，按实际客户端和选择替换。用 clear 清除，偏好不代表写入授权。
+1. 先运行 `subqcl gateway status`。仅报告已知恢复点和配置状态。ccswitch_profile_present 只代表历史目录；ccswitch_handler 为 missing、unknown 或 other 时请先由本人确认应用安装和协议注册，不要自动执行导入。检测到 CC Switch 不等于它正在管理当前客户端。根据可用方式询问本人选择，未注册时不要提供直接导入。有明确选择时沿用。不要同时使用两种管理方式。已有 CC Switch 管理时优先推荐它。用户明确要求记住选择时可运行 `subqcl gateway remember codex ccswitch`，按实际客户端和选择替换。用 clear 清除，偏好不代表写入授权。
 2. 用 available_models、diagnose 核对账号下的 Key 编号、分组和模型。执行 `subqcl gateway check '{"target":"codex","mode":"direct","key_id":12,"model":"MODEL_ID"}'`，按实际值替换。可用本地 MCP gateway_check。检查结果只代表可见性和候选协议。失败、协议未知或冲突时停止，不自动换 Key，不发送付费探测。
 3. direct 只在预检通过后调用 key_configure，交给本人单次确认。直连 Codex 使用独立配置，运行 `codex --profile tok` 临时启用。写入后报告备份 ID、rollback、restore_file。用 gateway_status 核对磁盘，客户端加载和实际请求单独验证。原配置已被其他工具修改时不强制恢复。
 4. ccswitch 只展示 gateway_check 返回的本站 /profile/devices#tok-import? 链接，页面按五分钟有效期检查。用户在登录后的网页核对目标、模型、Key，再亲自打开 CC Switch 确认。默认仅导入，核对启用开关和当前供应商。不要向聊天、日志或剪贴板传递含密钥的协议链接，不执行 key_configure，不代替用户导入。回退时用 CC Switch 切回原供应商并移除新条目。
@@ -97,7 +110,7 @@ description: 使用 TOK 开发站的个人账号查今日用量、余额、模�
 
 ## 本地自动配置（仅限已选直连）
 
-仅当本人明确要求配置时执行。先用 subqcl --help 核对版本、站点和 key_configure。新目标需 0.5.0 或以上，缺少能力时按上文核对发布来源及版本，不重做已有设备授权。以用户指定的客户端为准，其次按当前宿主识别，target 为 auto 时仅依据明确的宿主信号，出现 target_required 再询问。密钥按账号、编号和分组核对。已有或刚创建的密钥都可使用。
+仅当本人明确要求配置时执行。先用 subqcl --help 核对版本、站点和 key_configure。新目标需 0.6.0 或以上，缺少能力时按上文核对发布来源及版本，不重做已有设备授权。以用户指定的客户端为准，其次按当前宿主识别，target 为 auto 时仅依据明确的宿主信号，出现 target_required 再询问。密钥按账号、编号和分组核对。已有或刚创建的密钥都可使用。
 
 - 仅使用本地 MCP key_configure 或 CLI。示例 `subqcl key_configure '{"key_id":12,"target":"codex","model":"<实际模型 ID>"}'`。不要照抄示例。先用 models 核实准确 ID，多个候选且用户未指定时先确认，禁止为试错而改用别的密钥。模型可见和接口候选都不保证调用成功。
 - Claude Code 用 claude，合并个人设置。Codex CLI 用 codex，要求 Responses，独立写入 tok.config.toml，提示使用 `codex --profile tok`。WorkBuddy 桌面版用 workbuddy，向模型列表添加 TOK 条目。OpenCode 用 opencode，添加 tok 服务，保留原默认模型。后两者使用 Chat Completions，提示本人在模型选择器里选中 TOK 对应模型。不要承诺当前会话自动切换。

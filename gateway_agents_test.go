@@ -14,6 +14,7 @@ import (
 
 func TestPrivateAgentHandoff(t *testing.T) {
 	a, _ := setupFixture(t, "workbuddy")
+	a.switchLookup = func() string { return "registered" }
 	const name = "gemini-4-neon"
 	keyID := 214
 	model := name
@@ -38,7 +39,7 @@ func TestPrivateAgentHandoff(t *testing.T) {
 	}
 	for agent := range agentProtocols {
 		out, e := check(agent)
-		if e != nil || out["state"] != "import_confirmation_required" || out["activated"] != false || out["writes"] != false || out["import_verified"] != false {
+		if e != nil || out["state"] != "import_confirmation_required" || out["activation_state"] != "unknown" || out["writes"] != false || out["import_state"] != "not_confirmed" {
 			t.Fatal(agent, out, e)
 		}
 		u, e := url.Parse(out["url"].(string))

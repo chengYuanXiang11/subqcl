@@ -31,6 +31,8 @@ var safeKey = regexp.MustCompile("^[A-Za-z0-9_-]+$")
 func (a app) useKey(op string, in result, s *session) (result, error) {
 	id, _ := in["key_id"].(json.Number).Int64()
 	target, _ := in["target"].(string)
+	var prior *snapshot
+	purpose := ""
 	var cap modelCapability
 	var model, verification string
 	if op == "key_reveal" {
@@ -49,31 +51,59 @@ func (a app) useKey(op string, in result, s *session) (result, error) {
 			}
 		}
 		requested, _ := in["model"].(string)
+		if op == "gateway_rotate" {
+			binding, _ := in["backup_id"].(string)
+			prior, err = a.rotationSource(target, binding)
+			if err != nil {
+				return nil, err
+			}
+			if target == "env" && id != prior.KeyID {
+				return nil, configConflict
+			}
+			requested = prior.Model
+			purpose = "rotate"
+		}
 		model, verification, err = a.selectModel(id, target, requested, s, &cap)
 
 		if err != nil {
 			return nil, err
 		}
-		if err = a.directPreview(id, target, model, result{}, cap.Tools); err != nil {
+		previewID := id
+		if prior != nil {
+			previewID = prior.KeyID
+			a.selectedToken = prior.Token
+		}
+		if err = a.directPreview(previewID, target, model, result{}, cap.Tools); err != nil {
 			return nil, err
 		}
 	}
 	var reply struct {
-		ID      int64  `json:"id"`
-		Key     string `json:"key"`
-		Request *struct {
-			ID        int64  `json:"key_id"`
-			Name      string `json:"name"`
-			RequestID string `json:"request_id"`
-			Target    string `json:"target"`
-			Model     string `json:"model"`
-			State     string `json:"state"`
-			Until     int64  `json:"until"`
-		} `json:"request"`
+		ID      int64     `json:"id"`
+		Key     string    `json:"key"`
+		Request *approval `json:"request"`
+		Receipt string    `json:"request_id"`
+		Check   bool      `json:"check_after_write"`
+		Group   int64     `json:"group_id"`
 	}
 	method, body := "key_reveal", result{"key_id": id}
-	if op == "key_configure" {
+	if op == "gateway_rotate" || op == "key_configure" {
 		method = "configure_once"
+		if request, ok := in["request_id"].(string); ok {
+			if !idPattern.MatchString(request) {
+				return nil, problem("invalid_arguments")
+			}
+			body["request_id"] = request
+		}
+		if prior != nil {
+			body["previous_key_id"] = prior.KeyID
+			body["binding"] = prior.ID
+		} else if target == "project" {
+			dir, e := projectDir()
+			if e != nil {
+				return nil, e
+			}
+			body["binding"] = digest([]byte(dir))
+		}
 		body["target"] = target
 		body["model"] = model
 	}
@@ -81,7 +111,7 @@ func (a app) useKey(op string, in result, s *session) (result, error) {
 		return nil, err
 	}
 	if r := reply.Request; r != nil {
-		if op != "key_configure" || r.ID != id || r.Target != target || r.Model != model || !idPattern.MatchString(r.RequestID) || reply.Key != "" {
+		if resume, _ := in["request_id"].(string); resume != "" && resume != r.RequestID || r.Purpose != purpose || prior != nil && (r.Binding != prior.ID || r.Previous != prior.KeyID) || op == "key_reveal" || r.ID != id || r.Target != target || r.Model != model || !idPattern.MatchString(r.RequestID) || reply.Key != "" {
 			return nil, protocol
 		}
 		if r.State == "denied" {
@@ -90,7 +120,7 @@ func (a app) useKey(op string, in result, s *session) (result, error) {
 		if r.State != "pending" {
 			return nil, protocol
 		}
-		return result{"state": "confirmation_required", "key_id": id, "name": r.Name, "model": model, "target": target, "expires_at": r.Until, "url": a.site + "/profile/devices#" + r.RequestID, "hint": "本人核对设备、密钥与目标后允许一次。确认后用完全相同的参数再次执行 key_configure。"}, nil
+		return a.pendingApproval(*r), nil
 	}
 	if reply.ID != id || !safeKey.MatchString(reply.Key) {
 		return nil, protocol
@@ -98,9 +128,56 @@ func (a app) useKey(op string, in result, s *session) (result, error) {
 	if op == "key_reveal" {
 		return result{"id": id, "key": reply.Key}, nil
 	}
-	out, err := a.installWithCapabilities(id, target, model, reply.Key, cap.Tools)
+	if reply.Group > 0 && cap.Group > 0 && cap.Group != reply.Group {
+		return nil, problem("configuration_changed")
+	}
+	a.boundGroup = cap.Group
+	var out result
+	var err error
+	if prior != nil {
+		out, err = a.replaceCredential(*prior, id, reply.Key)
+	} else {
+		out, err = a.installWithCapabilities(id, target, model, reply.Key, cap.Tools)
+	}
+	if err == nil && agentProtocols[target] != "" && model != "" {
+		out["runtime_verified"] = false
+		out["billable_call_verified"] = false
+		out["next"] = "subqcl gateway diagnose " + target
+		if reply.Check {
+			// Preserve the restore command even when the remote read-only check fails.
+			check, checkErr := a.connection("connection_check", target, id, model, digest([]byte(reply.Key)), cap.Group, "", "", s)
+			if checkErr != nil {
+				check = commandError("connection_check", checkErr)
+			}
+			out["post_check"] = check
+			if check["state"] == "gateway_visible" && out["backup_id"] != nil {
+				out["optional_paid_test"] = "subqcl gateway probe " + target + " " + out["backup_id"].(string)
+			}
+		} else {
+			out["post_check"] = result{"state": "server_upgrade_required"}
+		}
+	}
 	if err == nil && verification != "" {
 		out["model_check"] = verification
+		if cap.Group > 0 {
+			out["group_id"] = cap.Group
+			out["key_name"] = cap.KeyName
+			out["group_name"] = cap.GroupName
+		}
+	}
+	if reply.Check && idPattern.MatchString(reply.Receipt) {
+		state := "client_failed"
+		if err == nil {
+			state = "client_written"
+			if check, ok := out["post_check"].(result); ok && check["state"] == "gateway_visible" {
+				state = "client_checked"
+			}
+		}
+		var ack struct{ State string }
+		ackErr := a.call("configuration_result", result{"request_id": reply.Receipt, "state": state}, s, &ack)
+		if err == nil {
+			out["receipt_sent"] = ackErr == nil && ack.State == "recorded"
+		}
 	}
 	return out, err
 }
@@ -152,7 +229,7 @@ func (a app) installWithCapabilities(id int64, target, model, secret string, too
 		out["model"] = model
 	}
 	var data []byte
-	token := tokenPath(a.dir, id)
+	token := a.clientToken(id, target, path)
 	switch target {
 	case "env":
 		data = []byte("TOK_API_KEY=" + secret + "\n")

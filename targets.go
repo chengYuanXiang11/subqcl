@@ -41,6 +41,8 @@ func resolveTarget(target string) (string, error) {
 
 // Protocol selection uses the authenticated key's route, never the public catalog.
 type modelCapability struct {
+	KeyName   string   `json:"key_name"`
+	GroupName string   `json:"group_name"`
 	ID        int64    `json:"key_id"`
 	Group     int64    `json:"group_id"`
 	Model     string   `json:"model"`
@@ -179,6 +181,9 @@ func workBuddySettings(old []byte, site, model, secret string, tools *bool) ([]b
 			return nil, configConflict
 		}
 		matched = true
+		if raw, found := fields["useCustomProtocol"]; found && string(raw) != "false" {
+			return nil, configConflict
+		}
 		if raw, found := fields["supportsToolCall"]; found {
 			var existing *bool
 			if json.Unmarshal(raw, &existing) != nil || existing == nil {
