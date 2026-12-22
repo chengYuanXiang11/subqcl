@@ -4,7 +4,7 @@ Beta 版固定连接 [TOK 开发站](https://subaihubda.koudingvip.com)。请使
 
 ## 安装
 
-需要 Node.js 18 或更新版本。支持 macOS、Linux 的 arm64 和 x64，以及 Windows x64。npm 会按当前系统和 CPU 安装一个对应的原生程序，无需安装 Go。没有 Node.js 时可以在 [GitHub Releases](https://github.com/chengYuanXiang11/subqcl/releases/tag/v0.2.5-beta.0) 选择独立安装包。
+需要 Node.js 18 或更新版本。支持 macOS、Linux 的 arm64 和 x64，以及 Windows x64。npm 会按当前系统和 CPU 安装一个对应的原生程序，无需安装 Go。没有 Node.js 时可以在 [GitHub Releases](https://github.com/chengYuanXiang11/subqcl/releases/tag/v0.3.0-beta.0) 选择独立安装包。
 
 ```sh
 npm install -g subqcl@beta --include=optional --ignore-scripts
@@ -13,7 +13,7 @@ subqcl --help
 subqcl status
 ```
 
-也可以用 `npx --yes subqcl@beta --help` 试用。此 npm 预览包封装 0.2.5 原生程序，`--version` 显示 npm 包版本，`--help` 显示原生程序版本和站点。
+也可以用 `npx --yes subqcl@beta --help` 试用。此 npm 预览包封装 0.3.0 原生程序，`--version` 显示 npm 包版本，`--help` 显示原生程序版本和站点。
 
 主包附带可选的 `skill/SKILL.md`，可先审阅再导入。安装 npm 包不会自动修改个人技能目录或注册 MCP。
 
@@ -40,3 +40,11 @@ subqcl report '{"group_by":"model"}'
 ## MCP
 
 本地 MCP 客户端使用 subqcl 的绝对路径，唯一参数为 `mcp`。它与 CLI 共用个人设备授权。支持远程 MCP 的客户端也可直接连接 `https://subaihubda.koudingvip.com/mcp`，该方式通过客户端自己的 OAuth 授权，不依赖本包。
+
+
+## 0.3.0 开发站功能
+
+用 `subqcl capabilities` 核对服务能力。旧设备请在「个人资料 → 设备管理」中核对财务、写入和付费权限。服务端升级后不会自动开放这些权限。
+钱包使用 `wallet`，订单使用 `recharges`，兑换及调整历史使用 `transactions` 或同源的 `redeem_history`，消费账单使用 `billing`。订单与实际入账可能对应同一笔资金，不能相加。另有 `quotas`、`subscriptions`、`available_models`、`pricing`、`diagnose`。参数见各命令 --help。
+
+本地 `key_configure` 返回 confirmation_required 后，本人在设备页核对并允许一次，五分钟内重复原命令领取。无需打开长期密钥读取权限。确认会将该密钥交付给设备，客户端声明的用途无法约束其后续使用。拒绝或过期时请停止，撤销设备不会使保存的密钥失效。配置写入和真实调用分别验证。

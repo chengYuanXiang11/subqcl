@@ -1,6 +1,6 @@
 {
   "name": "subqcl",
-  "version": "0.2.5-beta.0",
+  "version": "0.3.0-beta.0",
   "description": "TOK development-site CLI and local stdio MCP server with device authorization",
   "license": "UNLICENSED",
   "bin": {
@@ -29,11 +29,11 @@
     "tag": "beta"
   },
   "optionalDependencies": {
-    "subqcl-darwin-arm64": "0.2.5-beta.0",
-    "subqcl-darwin-x64": "0.2.5-beta.0",
-    "subqcl-linux-arm64": "0.2.5-beta.0",
-    "subqcl-linux-x64": "0.2.5-beta.0",
-    "subqcl-win32-x64": "0.2.5-beta.0"
+    "subqcl-darwin-arm64": "0.3.0-beta.0",
+    "subqcl-darwin-x64": "0.3.0-beta.0",
+    "subqcl-linux-arm64": "0.3.0-beta.0",
+    "subqcl-linux-x64": "0.3.0-beta.0",
+    "subqcl-win32-x64": "0.3.0-beta.0"
   },
   "repository": {
     "type": "git",

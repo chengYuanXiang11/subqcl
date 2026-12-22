@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const version = "0.2.5"
+const version = "0.3.0"
 
 // Fixed for each release. Never take a credential destination from a project,
 // an environment variable or the server's token response.
@@ -91,7 +91,10 @@ func (a app) send(req *http.Request, out any) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == 404 {
-		return problem("device_service_not_deployed")
+		if strings.Contains(req.URL.Path, "/actions/") {
+			return problem("feature_not_supported")
+		}
+		return problem("endpoint_not_found")
 	}
 	if resp.StatusCode == 429 {
 		return problem("rate_limited")
@@ -109,7 +112,7 @@ func (a app) send(req *http.Request, out any) error {
 		}
 		if json.Unmarshal(raw, &fail) == nil {
 			switch fail.Error {
-			case "key_export_required", "operation_failed", "invalid_request", "admin_required", "target_unavailable", "unknown_action", "authorization_pending", "slow_down", "access_denied", "expired_token", "access_expired", "insufficient_scope", invalid, "verification_unavailable":
+			case "configuration_busy", "key_disabled", "key_expired", "key_quota_exhausted", "key_rejected", "ip_restricted", "insufficient_balance", "subscription_expired", "group_unavailable", "gateway_forbidden", "gateway_unavailable", "invalid_model_list", "pricing_unavailable", "key_export_required", "operation_failed", "invalid_request", "admin_required", "target_unavailable", "unknown_action", "authorization_pending", "slow_down", "access_denied", "expired_token", "access_expired", "insufficient_scope", invalid, "verification_unavailable":
 				return fail.Error
 			}
 		}
@@ -220,17 +223,28 @@ func (a app) wait(s *session) error {
 }
 func (a app) query(action string, s session) (result, error) {
 	var data struct {
-		Assistant bool            `json:"assistant"`
-		KeyExport bool            `json:"key_export"`
-		StateName string          `json:"state"`
-		ID        json.RawMessage `json:"id"`
-		Expires   int64           `json:"expires_at"`
-		Balance   json.RawMessage `json:"balance"`
-		Usage     bool            `json:"usage"`
-		Requests  *int64          `json:"requests"`
-		Tokens    *int64          `json:"tokens"`
-		Actual    *float64        `json:"actual_cost"`
-		Currency  string          `json:"currency"`
+		Finance        bool            `json:"finance"`
+		ManageKeys     bool            `json:"manage_keys"`
+		PaidChat       bool            `json:"paid_chat"`
+		Available      string          `json:"available"`
+		Cash           string          `json:"cash_balance"`
+		Limit          string          `json:"credit_limit"`
+		Used           string          `json:"credit_used"`
+		Remaining      string          `json:"credit_remaining"`
+		Frozen         string          `json:"frozen_balance"`
+		Arrears        string          `json:"arrears"`
+		TotalRecharged *float64        `json:"total_recharged"`
+		Assistant      bool            `json:"assistant"`
+		KeyExport      bool            `json:"key_export"`
+		StateName      string          `json:"state"`
+		ID             json.RawMessage `json:"id"`
+		Expires        int64           `json:"expires_at"`
+		Balance        json.RawMessage `json:"balance"`
+		Usage          bool            `json:"usage"`
+		Requests       *int64          `json:"requests"`
+		Tokens         *int64          `json:"tokens"`
+		Actual         *float64        `json:"actual_cost"`
+		Currency       string          `json:"currency"`
 	}
 	renew := s.Until <= time.Now().Unix()+15
 	if renew {
@@ -264,7 +278,18 @@ func (a app) query(action string, s session) (result, error) {
 		if data.Currency != "USD" || json.Unmarshal(data.Balance, &amount) != nil || amount == nil {
 			return nil, protocol
 		}
-		return result{"balance": *amount, "currency": "USD"}, nil
+		out := result{"balance": *amount, "currency": "USD"}
+		if data.Available != "" {
+			out["available"] = data.Available
+			out["cash_balance"] = data.Cash
+			out["credit_limit"] = data.Limit
+			out["credit_used"] = data.Used
+			out["credit_remaining"] = data.Remaining
+			out["frozen_balance"] = data.Frozen
+			out["arrears"] = data.Arrears
+			out["total_recharged"] = data.TotalRecharged
+		}
+		return out, nil
 	default:
 		var id string
 		var balance bool
@@ -282,7 +307,16 @@ func (a app) query(action string, s session) (result, error) {
 			if data.Usage {
 				scope = append(scope, "records")
 			}
-			scope = append(scope, "keys", "models", "paid_chat")
+			scope = append(scope, "keys", "models")
+			if data.Finance && balance {
+				scope = append(scope, "finance")
+			}
+			if data.ManageKeys {
+				scope = append(scope, "manage_keys")
+			}
+			if data.PaidChat {
+				scope = append(scope, "paid_chat")
+			}
 			if data.KeyExport {
 				scope = append(scope, "key_export")
 			}
@@ -312,6 +346,32 @@ func (a app) run(args []string) (out result, err error) {
 		return result{"commands": commandNames(), "site": a.site, "version": version, "help": "subqcl <command> --help"}, nil
 	}
 	action := args[0]
+	if len(args) == 1 {
+		switch action {
+		case "permissions":
+			return a.run([]string{"status"})
+		case "doctor":
+			status, e := a.run([]string{"status"})
+			if e != nil {
+				return nil, e
+			}
+			info := result{"version": version, "site": a.site, "session": status}
+			if status["state"] == "authorized" {
+				cap, e := a.run([]string{"capabilities"})
+				if e != nil {
+					return nil, e
+				}
+				info["server"] = cap
+			}
+			return info, nil
+		case "update", "uninstall":
+			cmd := "npm install -g subqcl@beta --include=optional --ignore-scripts --registry=https://registry.npmjs.org/"
+			if action == "uninstall" {
+				cmd = "npm uninstall -g subqcl --ignore-scripts"
+			}
+			return result{"state": "manual", "npm_global_only": cmd, "native_releases": "https://github.com/chengYuanXiang11/subqcl/releases", "note": "No changes made. Revoke unwanted grants separately and remove only the matching Skill and MCP registration."}, nil
+		}
+	}
 	spec, known := lookupCommand(action)
 	if !known || action == "login_start" || action == "login_resume" {
 		if action != "login" {

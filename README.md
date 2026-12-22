@@ -1,10 +1,10 @@
-# subqcl 0.2.5-beta.0 · TOK 开发站
+# subqcl 0.3.0-beta.0 · TOK 开发站
 
-此预览版封装原生 CLI 0.2.5。请使用测试账号，服务端可能尚未支持全部功能。助手授权可能包含密钥管理与付费调用，授权前请核对范围。
+此预览版封装原生 CLI 0.3.0。请使用测试账号，服务端可能尚未支持全部功能。新授权默认只读，密钥管理和付费调用在设备管理中单独开启，授权前请核对范围。
 
 安装说明见 [npm 使用指南](npm/README.md)，也可以使用 [GitHub Releases](https://github.com/chengYuanXiang11/subqcl/releases) 中与平台匹配的安装包。可选的 [Skill](skill/SKILL.md) 随包提供，安装前可自行审阅。
 
-独立 Go 程序，CLI 与本机 stdio MCP 共用权限、登录状态和业务方法。此构建固定连接 https://subaihubda.koudingvip.com，需要服务端和网页均支持 0.2。使用原生客户端无需 Node.js、Go 或 SubQA。project 模式需要 Git 检查忽略规则。发布包包含程序、说明和可选 Skill，未签名，校验值见发行清单。
+独立 Go 程序，CLI 与本机 stdio MCP 共用权限、登录状态和业务方法。此构建固定连接 https://subaihubda.koudingvip.com，需要服务端和网页均支持 0.3。使用原生客户端无需 Node.js、Go 或 SubQA。project 模式需要 Git 检查忽略规则。发布包包含程序、说明和可选 Skill，未签名，校验值见发行清单。
 
 ## 安装并连接
 
@@ -84,3 +84,15 @@ key_create 接受 name、group_id 和可选 quota。key_update 可改名称、�
 ## 构建
 
 源码构建需要 Go 1.25+。执行 `go test ./...` 和 `./release.sh`，生成五个平台的包与 manifest.json。npm 打包和隔离验收见 [构建说明](npm/BUILD.md)。
+
+
+## 0.3.0 开发站功能
+
+用 `subqcl capabilities` 核对服务能力。旧设备请在「个人资料 → 设备管理」中核对财务、写入和付费权限。服务端升级后不会自动开放这些权限。
+钱包使用 `wallet`，订单使用 `recharges`，兑换及调整历史使用 `transactions` 或同源的 `redeem_history`，消费账单使用 `billing`。订单与实际入账可能对应同一笔资金，不能相加。另有 `quotas`、`subscriptions`、`available_models`、`pricing`、`diagnose`。参数见各命令 --help。
+
+本地 `key_configure` 返回 confirmation_required 后，本人在设备页核对并允许一次，五分钟内重复原命令领取。无需打开长期密钥读取权限。确认会将该密钥交付给设备，客户端声明的用途无法约束其后续使用。拒绝或过期时请停止，撤销设备不会使保存的密钥失效。配置写入和真实调用分别验证。
+
+### 检查和维护
+
+`subqcl doctor` 显示本地版本和连接状态，已连接时核实服务端能力。`subqcl permissions` 显示当前设备授权。`subqcl update` 和 `subqcl uninstall` 提供 npm 全局安装的维护命令与独立包地址，不自动修改系统。卸载前如需撤销，请执行 `subqcl revoke`，按客户端分别移除对应的 tok-local 和个人 Skill。撤销设备后请单独停用不再使用的密钥。

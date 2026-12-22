@@ -180,7 +180,7 @@ func TestMCPStdioMatrix(t *testing.T) {
 	call("keys", "{}", "authorization_pending")
 	call("key_configure", claudeArgs, "authorization_pending")
 	token := exchange{"token", "client_id=subqcl&device_code=" + testToken("d") + "&grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code", fmt.Sprintf(`{"access_token":"%s","refresh_token":"%s","access_expires_at":4102444800,"expires_at":4102445800}`, testToken("a"), testToken("r"))}
-	status := exchange{"status", "", `{"state":"active","id":"0123456789abcdef0123456789abcdef","expires_at":4102445800,"balance":true,"usage":true,"assistant":true}`}
+	status := exchange{"status", "", `{"state":"active","id":"0123456789abcdef0123456789abcdef","expires_at":4102445800,"balance":true,"usage":true,"paid_chat":true,"assistant":true}`}
 	const authorized = `{"state":"authorized","device":"01234567","expires_at":4102445800,"scope":["me","balance","usage","records","keys","models","paid_chat"]}`
 	check(call("login_resume", "{}", "", token, status), authorized)
 	check(call("status", "{}", "", status), authorized)
@@ -226,8 +226,10 @@ func TestMCPStdioMatrix(t *testing.T) {
 		rejection["error"] != "terminal_required" || strings.Contains(cliErr.String(), "never-display") {
 		t.Fatal("non-interactive key_reveal must fail without exposing credentials")
 	}
-	const reveal = "actions/key_reveal"
-	denied := call("key_configure", claudeArgs, "key_export_required", exchange{reveal, keyArgs, `{"error":"key_export_required","message":"never-display"}`})
+	const reveal = "actions/configure_once"
+	const envRequest = `{"key_id":55,"target":"env","model":""}`
+	const claudeRequest = `{"key_id":55,"target":"claude","model":""}`
+	denied := call("key_configure", claudeArgs, "key_export_required", exchange{reveal, claudeRequest, `{"error":"key_export_required","message":"never-display"}`})
 	if hint, _ := denied["hint"].(string); hint == "" || denied["manage"] != server.URL+"/profile/devices" {
 		t.Fatal("missing device-specific authorization guidance")
 	}
@@ -237,7 +239,7 @@ func TestMCPStdioMatrix(t *testing.T) {
 		`{"id":55,"key":"never-display\nEXTRA=1"}`,
 		`{"id":55,"key":"$(never-display)"}`,
 	} {
-		call("key_configure", keyArgs, "unexpected_response", exchange{reveal, keyArgs, reply})
+		call("key_configure", keyArgs, "unexpected_response", exchange{reveal, envRequest, reply})
 	}
 	for _, path := range []string{envPath, claudePath} {
 		if _, err := os.Lstat(filepath.Dir(path)); !os.IsNotExist(err) {
@@ -247,7 +249,7 @@ func TestMCPStdioMatrix(t *testing.T) {
 	enabled := status
 	enabled.reply = strings.Replace(status.reply, `"assistant":true`, `"assistant":true,"key_export":true`, 1)
 	check(call("status", "{}", "", enabled), strings.Replace(authorized, `"paid_chat"`, `"paid_chat","key_export"`, 1))
-	readKey := exchange{reveal, keyArgs, `{"id":55,"key":"` + testConfigKey + `","private":"never-display"}`}
+	readKey := exchange{reveal, envRequest, `{"id":55,"key":"` + testConfigKey + `","private":"never-display"}`}
 	// Only release the key after model visibility and protocol checks.
 	listModels := exchange{"actions/models", keyArgs, `{"models":[{"id":"demo"},{"id":"demo-flash"}]}`}
 	catalog := exchange{"/docs/ai.json", "", `{"models":[{"id":"demo","routes":[{"candidate_endpoints":["chat","responses"]}]}]}`}
@@ -256,7 +258,8 @@ func TestMCPStdioMatrix(t *testing.T) {
 	call("key_configure", `{"key_id":55,"target":"codex","model":"dem"}`, "model_unavailable", listModels)
 	call("key_configure", codexArgs, "protocol_mismatch", listModels, exchange{"/docs/ai.json", "", `{"models":[{"id":"demo","routes":[{"candidate_endpoints":["chat"]}]}]}`})
 	for _, target := range []string{"workbuddy", "opencode", "codex"} {
-		out := call("key_configure", strings.Replace(codexArgs, "codex", target, 1), "", listModels, catalog, readKey)
+		args := strings.Replace(codexArgs, "codex", target, 1)
+		out := call("key_configure", args, "", listModels, catalog, exchange{reveal, args, readKey.reply})
 		if out["model_check"] != "candidate" || out["target"] != target || out["state"] != "configured" || out["model"] != "demo" {
 			t.Fatal("target configuration failed", target)
 		}
@@ -265,9 +268,9 @@ func TestMCPStdioMatrix(t *testing.T) {
 	if string(readPrivateConfig(t, envPath)) != "TOK_API_KEY="+testConfigKey+"\n" {
 		t.Fatal("wrong environment file")
 	}
-	check(call("key_configure", claudeArgs, "", readKey), fmt.Sprintf(`{"state":"configured","key_id":55,"target":"claude","file":%q}`, claudePath))
+	check(call("key_configure", claudeArgs, "", exchange{reveal, claudeRequest, readKey.reply}), fmt.Sprintf(`{"state":"configured","key_id":55,"target":"claude","file":%q}`, claudePath))
 	checkClaudeConfig(t, claudePath, server.URL, "1")
-	conflict := call("key_configure", claudeArgs, "config_conflict", exchange{reveal, keyArgs, `{"id":55,"key":"never-display"}`})
+	conflict := call("key_configure", claudeArgs, "config_conflict", exchange{reveal, claudeRequest, `{"id":55,"key":"never-display"}`})
 	if hint, _ := conflict["hint"].(string); hint == "" {
 		t.Fatal("missing configuration conflict guidance")
 	}
@@ -275,6 +278,17 @@ func TestMCPStdioMatrix(t *testing.T) {
 
 	// Look up models and chat with the existing key before creating a different one.
 	for _, step := range []struct{ name, args, reply string }{
+		{"wallet", `{}`, `{"source":"wallet"}`},
+		{"transactions", `{}`, `{"source":"transactions"}`},
+		{"redeem_history", `{}`, `{"source":"redeem_history"}`},
+		{"recharges", `{}`, `{"source":"recharges"}`},
+		{"billing", `{}`, `{"source":"billing"}`},
+		{"quotas", `{}`, `{"source":"quotas"}`},
+		{"subscriptions", `{}`, `{"source":"subscriptions"}`},
+		{"available_models", `{}`, `{"source":"available_models"}`},
+		{"diagnose", `{"key_id": 55}`, `{"source":"diagnose"}`},
+		{"pricing", `{"search": "demo"}`, `{"source":"pricing"}`},
+		{"capabilities", `{}`, `{"source":"capabilities"}`},
 		{"balance", "{}", `{"balance":12.25,"currency":"USD"}`},
 		{"usage", "{}", `{"requests":1,"tokens":15,"actual_cost":0.12,"currency":"USD"}`},
 		{"keys", `{"page":1}`, `{"keys":[{"id":55,"name":"existing","status":"active","group_id":9,"quota":1,"quota_used":0.12}],"total":1}`},

@@ -22,7 +22,7 @@ description: 使用 TOK 开发站的个人账号查今日用量、余额、模�
 
 ## 安装与验证 Skill
 
-仅在用户要求安装时使用附件或官方 https://subaihubda.koudingvip.com/skills/subqcl/SKILL.md 。检查文件头含 name: subqcl 和 description，拒绝 HTML、登录页及异常跳转。直接获取该地址，不做网页搜索。下载到临时目录。只检查当前客户端提供的工具、同名服务和个人技能目录，不扫描应用、配置文件或其他客户端。Codex 使用 `~/.agents/skills/subqcl/SKILL.md`，Claude Code 使用 `~/.claude/skills/subqcl/SKILL.md`。其他宿主用其支持的导入方式。相同文件直接复用，内容不同时询问是否替换，保留用户定制。
+仅在用户要求安装时优先使用 npm 包内的 skill/SKILL.md。单独获取时使用附件或官方 https://subaihubda.koudingvip.com/skills/subqcl/SKILL.md 。检查文件头含 name: subqcl 和 description，拒绝 HTML、登录页及异常跳转。单独获取时直接访问该地址。下载到临时目录。只检查当前客户端提供的工具、同名服务和个人技能目录，不扫描应用、配置文件或其他客户端。Codex 使用 `~/.agents/skills/subqcl/SKILL.md`，Claude Code 使用 `~/.claude/skills/subqcl/SKILL.md`。其他宿主用其支持的导入方式。相同文件直接复用，内容不同时询问是否替换，保留用户定制。
 
 用客户端的技能清单或实际调用验证发现状态。仅能验证文件存在时报告“已保存，待客户端加载”。不要承诺一定在下一轮加载。用户要求复测时可在同一客户端的新会话中发“用已安装的 subqcl 技能离线解释如何恢复一次中断的配对”，不要附文件。
 
@@ -32,14 +32,14 @@ description: 使用 TOK 开发站的个人账号查今日用量、余额、模�
 
 ## CLI 设备授权
 
-1. 先用 `subqcl --help` 确认目标站点和实际可用命令。用户要求安装且缺少程序时，从 https://subaihubda.koudingvip.com/downloads/subqcl/manifest.json 选择当前系统和 CPU 匹配的同目录安装包，先核对 SHA-256，后解压到个人目录。无匹配版本或校验失败就停止。原生程序无需 Node.js 或项目源码。
+1. 先用 `subqcl --help` 确认目标站点和实际可用命令。用户要求安装且缺少程序时优先使用 `npm install -g subqcl@0.3.0-beta.0 --include=optional --ignore-scripts --registry=https://registry.npmjs.org/`。无 Node.js 时从 https://subaihubda.koudingvip.com/downloads/subqcl/manifest.json 选择当前系统和 CPU 匹配的同目录安装包，先核对 SHA-256，后解压到个人目录。无匹配版本或校验失败就停止。原生程序无需 Node.js 或项目源码。
 2. 运行 `subqcl status`。authorized 直接到第 4 步。authorization_pending 复用它返回的配对信息。只有 not_authorized 且用户要求连接时才新建申请。
 3. 新申请单独运行 `subqcl login --start`。以下通知规则也适用于已有配对和本地 MCP 的 login_start，后者等待时使用 login_resume。
 
 一旦返回 authorization_pending，下一步必须先单独发一条用户可见的聊天消息，填入本次真实值。终端输出、工具卡片和“我将展示”都不算。核对 verification_uri 为 https://subaihubda.koudingvip.com/devices，verification_uri_complete 为同一地址加 #code= 和本次 user_code，把 expires_at 从 Unix 秒转成本地截止时间并注明时区。若链接、码或时间异常就停止，不转发可疑链接。首条消息必须同时列出完整链接和备用网址，不能省略任一个。替换所有字段。
 “[打开 TOK 授权页](verification_uri_complete) · 备用网址 verification_uri
 配对码 **user_code**，expires_at 前有效。链接打不开或登录后输入框为空时，请在手机或电脑打开备用网址，登录后把此码粘贴到「设备配对码」。
-本次连接不发起付费调用。授权可能还允许管理密钥和调用付费模型。核对账号、权限和期限，同意再点「确认授权」。不要把验证码或回调地址发给我。”
+本次连接不发起付费调用。首次授权默认只读，密钥管理和付费调用需在设备管理中分别开启。核对账号、权限和期限，同意再点「确认授权」。不要把验证码或回调地址发给我。”
 如果无法保证即时送达（包括不确定时），最终回复发上述消息并加“网页确认后请回复‘已确认’，我再继续”。本轮立即结束，不打开浏览器、不等待。
 能即时送达时加“确认后我会自动继续，无需回复”。默认由本人点链接。仅在用户要求且消息已发出后尝试打开系统浏览器一次。失败或无法确认时立即在聊天里说明并重发手动步骤、链接、码和截止时间，不换码。
 仅在即时通知已发出，或跨轮用户明确表示已在网页确认后，运行一次 subqcl login --resume。不要把申请和等待合并执行，不用 login --wait。跨轮先查状态，仍为原申请且有效才恢复。“打不开”只重发手动指引。已有等待或 device_busy 时回到原进程，无原码就指引查看原对话，不编造、不另开等待。拒绝或过期后停止，即使状态变回未授权也不自动申请。过期请用户回复“重新配对”。
@@ -70,14 +70,14 @@ description: 使用 TOK 开发站的个人账号查今日用量、余额、模�
 ## 已有 API 密钥与模型
 
 - 先分清任务。仅查用量、查模型和通过 chat 调用模型无需读取密钥。只问如何手动复制时，给出 [API 密钥管理](https://subaihubda.koudingvip.com/keys)，由本人按编号和分组点「使用密钥」。不要索取原文或让用户贴回配置。
-- 遇到 key_export_required，提供 [设备管理](https://subaihubda.koudingvip.com/profile/devices)，请本人按 status 的设备短编号核对并开启「允许此设备读取密钥原文」。告知设备可读取本人所有有效密钥，撤销不会停用已保存的密钥。用户同意后沿用原编号继续，不新建或重登。配置冲突、路径异常时停止，不覆盖或删除。若仅有远程 MCP 或旧客户端，按编号调用模型，配置用网页入口。
+- 本地 key_configure 使用单次申请。confirmation_required 时展示返回的本站 /profile/devices 链接、有效期、名称、Key 编号、目标和模型。密钥原文会交付给这台设备，保存后撤销设备不等于停用密钥。本人确认后用原参数继续一次，拒绝、过期或冲突则停止。不要要求开启全量读取。
 - CLI 和 MCP 的 keys、key_create 都只返回摘要，不返回明文。用户明确要求新建并配置时，创建一次，用返回的 id 执行 key_configure，配置失败不能重复创建。泄露过的密钥请本人轮换，不复述、不测试。
 - 查某密钥支持的模型时用 `subqcl keys`（可选 `{"page":2}`，每页 50 条，按 total 判断是否继续）。用 `subqcl groups` 核对分组。例：列表中 id 为 12，运行 `subqcl models '{"key_id":12}'`。将 12 换成实际编号。不要把 id、group_id 或模型名当作参数名。MCP 使用同名工具及相同参数。多把同名密钥按 ID 和分组区分，选用有歧义时询问。精确匹配模型 ID，列表可见不保证实际请求成功，未经要求不发付费请求。
 - 遇到 invalid_arguments 读 usage 或运行 `subqcl keys --help`、`subqcl models --help` 等相应帮助，MCP 查 inputSchema。只纠正参数明确的只读请求，不遍历文件、使用 strings 分析二进制或试探凭据。
 
 ## 本地自动配置
 
-仅当本人明确要求配置时执行。先用 subqcl --help 核对版本、站点和 key_configure。新目标需 0.2.5 或以上，缺少能力时按本站 manifest.json 校验安装新版本，不重做已有设备授权。以用户指定的客户端为准，其次按当前宿主识别，target 为 auto 时仅依据明确的宿主信号，出现 target_required 再询问。密钥按账号、编号和分组核对。已有或刚创建的密钥都可使用。
+仅当本人明确要求配置时执行。先用 subqcl --help 核对版本、站点和 key_configure。新目标需 0.3.0 或以上，缺少能力时按上文核对发布来源及版本，不重做已有设备授权。以用户指定的客户端为准，其次按当前宿主识别，target 为 auto 时仅依据明确的宿主信号，出现 target_required 再询问。密钥按账号、编号和分组核对。已有或刚创建的密钥都可使用。
 
 - 仅使用本地 MCP key_configure 或 CLI。示例 `subqcl key_configure '{"key_id":12,"target":"codex","model":"<实际模型 ID>"}'`。不要照抄示例。先用 models 核实准确 ID，多个候选且用户未指定时先确认，禁止为试错而改用别的密钥。模型可见和接口候选都不保证调用成功。
 - Claude Code 用 claude，合并个人设置。Codex CLI 用 codex，要求 Responses，独立写入 tok.config.toml，提示使用 `codex --profile tok`。WorkBuddy 桌面版用 workbuddy，向模型列表添加 TOK 条目。OpenCode 用 opencode，添加 tok 服务，保留原默认模型。后两者使用 Chat Completions，提示本人在模型选择器里选中 TOK 对应模型。不要承诺当前会话自动切换。
@@ -87,6 +87,13 @@ description: 使用 TOK 开发站的个人账号查今日用量、余额、模�
 ## 项目 API 接入
 
 仅当用户明确要求接入或更新项目时，通过 GET 读取 https://subaihubda.koudingvip.com/docs/ai.json ，记录时间和版本。检查现有框架、SDK、调用和配置。沿用服务端密钥约定，默认 TOK_API_KEY，示例用占位符。设备授权和 OAuth 不可替代 API Key。已有项目凭据时通过 /v1/models 核对可用模型。完成最小改动和测试，处理超时、错误及必要的流式或异步任务，只为可安全重复的请求设置有限重试。仅在授权、费用范围和凭据均明确时做最多一次低成本真实验证。汇报文件、配置、验证结果与未验证项。
+
+## 账户、账单和模型
+- capabilities 核对版本、权限和可用工具。初次授权默认只读，旧设备需到 /profile/devices 按需开启财务、密钥管理或付费调用。insufficient_scope 不代表没有记录。
+- 查余额优先 wallet。按网页口径显示 available、cash_balance，授信大于零时展示 credit_limit、credit_used、credit_remaining，按需列出 frozen_balance、arrears 和 total_recharged。不要重复扣冻结，缺少字段写未获取。按账户币种保留两位，小额消费保留有效位，对账用原精度。不要把密钥 quota 或订阅加进余额。
+- recharges 分页查支付订单，区分待付、已付、完成与退款。订单支付币种与账户 USD 分开。transactions 和 redeem_history 是同一份兑换与调整历史，按 type 区分余额、授信和非资金项目。不可把两者相加，不把订单与入账重复计算。more 为真时按 page 继续。账务对账使用 billing，默认近 30 日，指定区间时传 RFC3339 的 start、end（前闭后开），kind 可用 summary、breakdown 或 entries，区分钱包与套餐扣费，报告 coverage 缺口。仅在记录完整、时间一致时做收支推算。预测可用天数时说明基于最近完整日的平均钱包支出及假设，零支出不预测。
+- subscriptions 查有效套餐和到期时间，quotas 查平台及并发限制。查模型用 available_models，按 search 过滤，more 为真继续翻页。合并时按模型 ID 去重，保留各 Key 编号、分组和失败原因。pricing 按 search 查个人广场价格，保留个人倍率、时段和阶梯价格，不重复乘倍率。diagnose 按 key_id 和 model 核对状态与可见性。核对 Key ID 和名称，用户指定优先，唯一满足条件才自动选，多个分组价格、限额或用途不同时先询问。
+- 配置写入、客户端发现、选中模型和付费调用分别报告，未验证的步骤写明。不得为验证自行发起付费请求。
 
 ## 常见任务与交付
 

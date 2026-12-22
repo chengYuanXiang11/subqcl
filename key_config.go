@@ -54,11 +54,38 @@ func (a app) useKey(op string, in result, s *session) (result, error) {
 		}
 	}
 	var reply struct {
-		ID  int64  `json:"id"`
-		Key string `json:"key"`
+		ID      int64  `json:"id"`
+		Key     string `json:"key"`
+		Request *struct {
+			ID        int64  `json:"key_id"`
+			Name      string `json:"name"`
+			RequestID string `json:"request_id"`
+			Target    string `json:"target"`
+			Model     string `json:"model"`
+			State     string `json:"state"`
+			Until     int64  `json:"until"`
+		} `json:"request"`
 	}
-	if err := a.call("key_reveal", result{"key_id": id}, s, &reply); err != nil {
+	method, body := "key_reveal", result{"key_id": id}
+	if op == "key_configure" {
+		method = "configure_once"
+		body["target"] = target
+		body["model"] = model
+	}
+	if err := a.call(method, body, s, &reply); err != nil {
 		return nil, err
+	}
+	if r := reply.Request; r != nil {
+		if op != "key_configure" || r.ID != id || r.Target != target || r.Model != model || !idPattern.MatchString(r.RequestID) || reply.Key != "" {
+			return nil, protocol
+		}
+		if r.State == "denied" {
+			return nil, problem("configuration_denied")
+		}
+		if r.State != "pending" {
+			return nil, protocol
+		}
+		return result{"state": "confirmation_required", "key_id": id, "name": r.Name, "model": model, "target": target, "expires_at": r.Until, "url": a.site + "/profile/devices#" + r.RequestID, "hint": "本人核对设备、密钥与目标后允许一次。确认后用完全相同的参数再次执行 key_configure。"}, nil
 	}
 	if reply.ID != id || !safeKey.MatchString(reply.Key) {
 		return nil, protocol
