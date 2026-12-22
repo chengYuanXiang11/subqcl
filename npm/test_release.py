@@ -23,9 +23,13 @@ class ReleaseTests(unittest.TestCase):
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
         self.enterContext(patch.dict(release, {
             "publish_one": self.send,
-            "verify": lambda name, digest: name in self.live,
+            "verify": lambda name, digest, **kwargs: name in self.live,
         }))
-        self.enterContext(patch.object(release["time"], "sleep"))
+        self.elapsed = 0
+        def advance(seconds):
+            self.elapsed += seconds
+        self.enterContext(patch.object(release["time"], "sleep", advance))
+        self.enterContext(patch.object(release["time"], "monotonic", lambda: self.elapsed))
 
     def send(self, name):
         self.calls.append(name)
@@ -52,6 +56,18 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             release["publish"](self.pkgs)
         self.assertEqual(self.calls, [names[0]])
+
+    def test_processing_takes_minutes_without_second_publish(self):
+        def delayed(name, digest, *, processing=False):
+            if not processing:
+                return False
+            if self.elapsed < 40:
+                raise TimeoutError()
+            return self.elapsed >= 180
+        release["verify"] = delayed
+        release["publish"](self.pkgs)
+        self.assertGreaterEqual(self.elapsed, 180)
+        self.assertEqual(self.calls, list(names))
 
     def test_preflight_stops_before_writes(self):
         def conflict(name, digest):

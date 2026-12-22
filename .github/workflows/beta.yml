@@ -61,7 +61,7 @@ jobs:
     needs: build
     if: github.repository == 'chengYuanXiang11/subqcl' && github.event_name == 'push' && github.event.created && !github.event.deleted && !github.event.forced && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 90
     environment: npm-beta
     permissions:
       contents: read

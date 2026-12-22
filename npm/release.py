@@ -10,7 +10,7 @@ import runpy
 import subprocess
 import tempfile
 import time
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 from zipfile import ZipFile, ZipInfo
 
@@ -88,7 +88,7 @@ def read_registry(name):
     return doc
 
 
-def verify(name, expected):
+def verify(name, expected, *, processing=False):
     doc = read_registry(name)
     tags = doc["dist-tags"]
     if "beta" in tags:
@@ -97,8 +97,10 @@ def verify(name, expected):
         require(tags.get("beta") != VERSION, "Inconsistent registry state")
         return False
     dist = doc["versions"][VERSION]["dist"]
-    require(dist["integrity"] == expected and tags.get("beta") == VERSION,
-            "Existing package has different digest or tag: " + name)
+    require(dist["integrity"] == expected, "Existing package has different digest: " + name)
+    if processing and tags.get("beta") != VERSION:
+        return False
+    require(tags.get("beta") == VERSION, "Existing package has different tag: " + name)
     url = REGISTRY + name + "/-/" + name + "-" + VERSION + ".tgz"
     require(dist["tarball"] == url, "Unexpected download URL")
     with urlopen(url, timeout=35) as response:
@@ -113,6 +115,26 @@ def publish_one(path):
                    cwd=ROOT / "npm", check=True, timeout=180)
 
 
+def wait_for_publication(name, digest):
+    # The registry may accept a PUT while the package is still being processed.
+    # Only GET requests are retried. Never issue a second publish in this job.
+    deadline = time.monotonic() + 600
+    delay = 2
+    while time.monotonic() < deadline:
+        time.sleep(min(delay, max(0, deadline - time.monotonic())))
+        try:
+            if verify(name, digest, processing=True):
+                return
+        except HTTPError as exc:
+            if exc.code not in (404, 408, 429, 500, 502, 503, 504):
+                raise
+        except (URLError, TimeoutError, ConnectionError):
+            pass
+        delay = min(delay * 2, 30)
+        print("Awaiting registry visibility:", name, VERSION, flush=True)
+    raise RuntimeError("Unverified publication: " + name)
+
+
 def publish(packages):
     # Check all six before the first write. A network or permission error never means absent.
     present = {name: verify(name, packages[name][2]) for name in PACKAGES}
@@ -123,16 +145,7 @@ def publish(packages):
                 publish_one(path)
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
                 print("Publish result unclear, checking registry without replay:", name)
-            for delay in (1, 3, 7, 15, 30):
-                time.sleep(delay)
-                try:
-                    if verify(name, digest):
-                        break
-                except HTTPError as exc:
-                    if exc.code != 404:
-                        raise
-            else:
-                raise RuntimeError("Unverified publication: " + name)
+            wait_for_publication(name, digest)
         print("Verified", name, VERSION)
 
 
