@@ -51,9 +51,7 @@ func (a app) selectModel(id int64, target, model string, s *session) (string, st
 	case "env", "project":
 		endpoint = ""
 	}
-	if model == "" && (endpoint == "" || target == "claude") {
-		return "", "", nil
-	}
+
 	if model != "" && !modelID.MatchString(model) {
 		return "", "", problem("invalid_arguments")
 	}
@@ -65,6 +63,12 @@ func (a app) selectModel(id int64, target, model string, s *session) (string, st
 	}
 	if e := a.call("models", result{"key_id": id}, s, &available); e != nil {
 		return "", "", e
+	}
+	if model == "" && (endpoint == "" || target == "claude") {
+		if len(available.Models) == 0 {
+			return "", "", problem("model_unavailable")
+		}
+		return "", "visible", nil
 	}
 	if model == "" {
 		if len(available.Models) != 1 {
@@ -82,6 +86,7 @@ func (a app) selectModel(id int64, target, model string, s *session) (string, st
 		Models []struct {
 			ID     string `json:"id"`
 			Routes []struct {
+				Platform  string   `json:"platform"`
 				Endpoints []string `json:"candidate_endpoints"`
 			} `json:"routes"`
 		} `json:"models"`
@@ -96,6 +101,9 @@ func (a app) selectModel(id int64, target, model string, s *session) (string, st
 				continue
 			}
 			for _, route := range m.Routes {
+				if target == "gemini" && route.Platform != "gemini" && route.Platform != "antigravity" {
+					continue
+				}
 				if slices.Contains(route.Endpoints, endpoint) {
 					return model, "candidate", nil
 				}

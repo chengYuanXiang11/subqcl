@@ -1,10 +1,10 @@
-# subqcl 0.3.0-beta.0 · TOK 开发站
+# subqcl 0.4.0-beta.0 · TOK 开发站
 
-此预览版封装原生 CLI 0.3.0。请使用测试账号，服务端可能尚未支持全部功能。新授权默认只读，密钥管理和付费调用在设备管理中单独开启，授权前请核对范围。
+此预览版封装原生 CLI 0.4.0。请使用测试账号，服务端可能尚未支持全部功能。新授权默认只读，密钥管理和付费调用在设备管理中单独开启，授权前请核对范围。
 
 安装说明见 [npm 使用指南](npm/README.md)，也可以使用 [GitHub Releases](https://github.com/chengYuanXiang11/subqcl/releases) 中与平台匹配的安装包。可选的 [Skill](skill/SKILL.md) 随包提供，安装前可自行审阅。
 
-独立 Go 程序，CLI 与本机 stdio MCP 共用权限、登录状态和业务方法。此构建固定连接 https://subaihubda.koudingvip.com，需要服务端和网页均支持 0.3。使用原生客户端无需 Node.js、Go 或 SubQA。project 模式需要 Git 检查忽略规则。发布包包含程序、说明和可选 Skill，未签名，校验值见发行清单。
+独立 Go 程序，CLI 与本机 stdio MCP 共用权限、登录状态和业务方法。此构建固定连接 https://subaihubda.koudingvip.com，需要服务端和网页均支持 0.4。使用原生客户端无需 Node.js、Go 或 SubQA。project 模式需要 Git 检查忽略规则。发布包包含程序、说明和可选 Skill，未签名，校验值见发行清单。
 
 ## 安装并连接
 
@@ -86,7 +86,7 @@ key_create 接受 name、group_id 和可选 quota。key_update 可改名称、�
 源码构建需要 Go 1.25+。执行 `go test ./...` 和 `./release.sh`，生成五个平台的包与 manifest.json。npm 打包和隔离验收见 [构建说明](npm/BUILD.md)。
 
 
-## 0.3.0 开发站功能
+## 0.4.0 开发站功能
 
 用 `subqcl capabilities` 核对服务能力。旧设备请在「个人资料 → 设备管理」中核对财务、写入和付费权限。服务端升级后不会自动开放这些权限。
 钱包使用 `wallet`，订单使用 `recharges`，兑换及调整历史使用 `transactions` 或同源的 `redeem_history`，消费账单使用 `billing`。订单与实际入账可能对应同一笔资金，不能相加。另有 `quotas`、`subscriptions`、`available_models`、`pricing`、`diagnose`。参数见各命令 --help。
@@ -96,3 +96,15 @@ key_create 接受 name、group_id 和可选 quota。key_update 可改名称、�
 ### 检查和维护
 
 `subqcl doctor` 显示本地版本和连接状态，已连接时核实服务端能力。`subqcl permissions` 显示当前设备授权。`subqcl update` 和 `subqcl uninstall` 提供 npm 全局安装的维护命令与独立包地址，不自动修改系统。卸载前如需撤销，请执行 `subqcl revoke`，按客户端分别移除对应的 tok-local 和个人 Skill。撤销设备后请单独停用不再使用的密钥。
+
+## 网关与离线恢复
+
+[中文接入指南](https://github.com/chengYuanXiang11/subqcl/blob/v0.4.0-beta.0/INSTALL.md) · [English](https://github.com/chengYuanXiang11/subqcl/blob/v0.4.0-beta.0/INSTALL.en.md)
+
+安装助手不会修改模型。运行 `subqcl gateway status` 检查本机恢复点；文件匹配不能证明进程已切换。用 `subqcl gateway check '{"target":"codex"}'` 查看选择，明确接入方式后提供 mode、key_id 和 model 重新预检。可用 `subqcl gateway remember codex ccswitch` 保存偏好，clear 可清除。
+
+- direct 预检后按需执行 key_configure。文件校验通过后保存 rollback 命令和 restore_file 路径。Codex 使用独立 Profile，不影响原默认配置。
+- ccswitch 由登录后的用户在站点复核，浏览器通过本机协议将密钥交给 CC Switch。请确认本机已安装可信客户端、关闭导入后自动启用，WorkBuddy 需 CC Switch 4.0.38 或以上。原供应商请在 CC Switch 中切回。
+- manual 仅显示说明，不写入模型配置。不要分享含密钥的 URL、配置或备份。
+
+退出客户端后，使用 `subqcl backup list` 查看恢复点，再用 `subqcl rollback --id <编号>`、`subqcl rollback --target codex` 或 `subqcl rollback` 恢复指定或最近一次直连。也可在个人 backups 目录运行本次独立的 restore-*.command、.cmd 或 .sh。请保留同目录的恢复程序及私有文件。无需网络、原 CLI 或有效登录。后续编辑冲突时停止。共享凭据先恢复较新的关联配置。仅支持从 0.4.0 起由 CLI 创建的恢复点，回退不撤销账号或密钥。

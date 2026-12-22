@@ -22,6 +22,8 @@ type command struct {
 const filters = "start end key_id:int group_id:int model endpoint"
 
 var commands = map[string]command{
+	"gateway_status":   {"本机离线核对 TOK 直连配置、恢复点与 CC Switch 安装提示。文件匹配不代表已启用。", "", false, false},
+	"gateway_check":    {"接入前先询问 direct、ccswitch 或 manual。留空 mode 返回选项；带 mode 时只读核对模型和协议。ccswitch 仅提供本人网页确认链接。", "!target mode key_id:int model", true, false},
 	"login_start":      {"先在聊天中发出可点击的 verification_uri_complete、手动入口 verification_uri 和配对码 user_code、截止时间 expires_at。即使浏览器打不开，也请本人登录手动输入配对码并核对权限。工具输出不能替代消息。", "", false, true},
 	"login_resume":     {"仅在配对指引已即时发到聊天后调用一次。若消息可能延迟，先结束本轮，等本人回复网页已确认再恢复原申请。不代批，不索取验证码或回调地址。", "", false, true},
 	"status":           {"检查当前授权。", "", false, false},
@@ -42,7 +44,7 @@ var commands = map[string]command{
 	"capabilities":     {"核对服务端能力、版本、本人权限和管理入口。", "", true, false},
 	"keys":             {"列出本人密钥摘要，仅支持可选 page，每页 50 条。已有密钥可在本站 /keys 点「使用密钥」查看配置。此工具不返回明文。配置请用 key_configure，不要为查看而新建。", "page:int", true, false},
 	"groups":           {"列出本人可绑定分组。", "", true, false},
-	"key_configure":    {"仅按要求配置本人设备，target 可选 auto、claude、codex、workbuddy、opencode、project 或 env（默认）。传准确 model，project 只在当前项目写被 Git 忽略的 .env.local。仅返回路径和状态，返回 confirmation_required 时由本人在网页单次批准后用相同参数继续。", "!key_id:int target model", true, true},
+	"key_configure":    {"仅在用户选 direct 后直连，先用 gateway_check。target 可选 auto、claude、codex、workbuddy、opencode、project 或 env（默认）。传准确 model，project 只在当前项目写被 Git 忽略的 .env.local。仅返回路径和状态，返回 confirmation_required 时由本人在网页单次批准后用相同参数继续。", "!key_id:int target model", true, true},
 	"key_create":       {"仅按明确要求创建本人密钥。quota 为美元上限。返回摘要，不返回明文。使用返回的 id 调用 key_configure，或到本站 /keys 点「使用密钥」。", "!name !group_id:int quota:number", true, true},
 	"key_update":       {"修改本人密钥，status 为 active 或 inactive。", "!key_id:int name group_id:int status quota:number", true, true},
 	"key_delete":       {"删除本人指定 ID 的密钥。", "!key_id:int", true, true},
@@ -92,12 +94,20 @@ func commandError(name string, err error) result {
 		out["hint"] = "请指定要配置的客户端，不要根据已安装的程序猜测。"
 	case "model_required", "model_unavailable":
 		out["hint"] = "先按 key_id 查询 models，传入该密钥可见的准确模型 ID。"
+	case "protocol_unverified":
+		out["hint"] = "无法确认模型协议，未写入。请检查站点文档或选择手动说明。"
 	case "protocol_mismatch":
 		out["hint"] = "公开模型文档没有列出所需接口，未写入。"
 	case "project_not_private":
 		out["hint"] = "当前项目的 .env.local 未确认被 Git 忽略。请使用 env 私有文件，不要将密钥提交到项目。"
+	case "credential_in_use":
+		out["hint"] = "其他配置仍依赖此凭据，请先恢复较新的关联配置。"
+	case "recovery_required":
+		out["hint"] = "写入未完成，请运行 subqcl backup list 查看 prepared 恢复点。不要覆盖后续修改。"
+	case "backup_not_found":
+		out["hint"] = "未找到对应恢复点。CC Switch 导入请在 CC Switch 切回原供应商。"
 	case configConflict:
-		out["hint"] = "已有配置冲突，未覆盖。请本人在本机核对原配置。"
+		out["hint"] = "配置存在冲突或已被其他程序修改，拒绝覆盖。请本人在本机核对原配置。"
 	case configUnsafe:
 		out["hint"] = "配置文件格式或路径异常，未写入。"
 	case problem("terminal_required"):
@@ -114,7 +124,7 @@ func commandError(name string, err error) result {
 }
 
 func commandNames() []string {
-	names := []string{"doctor", "permissions", "update", "uninstall", "key_reveal", "login --wait", "login --start", "login --resume", "mcp"}
+	names := []string{"gateway check", "gateway remember", "gateway status", "backup list", "rollback", "doctor", "permissions", "update", "uninstall", "key_reveal", "login --wait", "login --start", "login --resume", "mcp"}
 	for name := range commands {
 		if !strings.HasPrefix(name, "login_") {
 			names = append(names, name)
@@ -210,6 +220,9 @@ func (a app) call(op string, in result, s *session, out any) error {
 	return a.send(req, out)
 }
 func (a app) execute(op string, in result, s *session) (result, error) {
+	if op == "gateway_check" {
+		return a.gatewayCheck(in, s)
+	}
 	if op == "key_configure" || op == "key_reveal" {
 		return a.useKey(op, in, s)
 	}

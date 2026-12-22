@@ -49,6 +49,9 @@ func (a app) useKey(op string, in result, s *session) (result, error) {
 		}
 		requested, _ := in["model"].(string)
 		model, verification, err = a.selectModel(id, target, requested, s)
+		if verification == "unverified" {
+			return nil, problem("protocol_unverified")
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -115,44 +118,11 @@ func (a app) installTarget(id int64, target, model, secret string) (result, erro
 	if err != nil || !filepath.IsAbs(home) {
 		return nil, storage
 	}
-	dir := filepath.Join(a.dir, "keys")
-	file := strconv.FormatInt(id, 10) + ".env"
-	switch target {
-	case "env":
-	case "project":
-		dir, err = projectDir()
-		file = ".env.local"
-	case "claude":
-		dir = filepath.Join(home, ".claude")
-		file = "settings.json"
-	case "codex":
-		dir = filepath.Join(home, ".codex")
-		file = "tok.config.toml"
-		if v := os.Getenv("CODEX_HOME"); v != "" {
-			dir = filepath.Clean(v)
-		}
-	case "workbuddy":
-		dir = filepath.Join(home, ".workbuddy")
-		file = "models.json"
-	case "opencode":
-		root := filepath.Join(home, ".config")
-		if v := os.Getenv("XDG_CONFIG_HOME"); v != "" {
-			root = filepath.Clean(v)
-		}
-		dir = filepath.Join(root, "opencode")
-		file = "opencode.json"
-		if _, e := os.Lstat(filepath.Join(dir, "opencode.jsonc")); e == nil {
-			if _, e = os.Lstat(filepath.Join(dir, file)); !errors.Is(e, os.ErrNotExist) {
-				return nil, configConflict
-			}
-			file = "opencode.jsonc"
-		}
-	default:
-		return nil, problem("invalid_arguments")
-	}
+	path, err := a.targetPath(home, id, target)
 	if err != nil {
 		return nil, err
 	}
+	dir := filepath.Dir(path)
 	if model == "" && (target == "codex" || target == "opencode" || target == "workbuddy") {
 		return nil, problem("model_required")
 	}
@@ -168,7 +138,6 @@ func (a app) installTarget(id int64, target, model, secret string) (result, erro
 			return nil, err
 		}
 	}
-	path := filepath.Join(dir, file)
 	old, original, err := readConfig(path)
 	if err != nil {
 		return nil, err
@@ -202,10 +171,10 @@ func (a app) installTarget(id int64, target, model, secret string) (result, erro
 	if err != nil {
 		return nil, err
 	}
-	var created os.FileInfo
+	changes := []change{}
 	if target == "codex" || target == "opencode" {
-		if err = ensureDir(home, filepath.Dir(token)); err != nil {
-			return nil, err
+		if e := ensureDir(home, filepath.Dir(token)); e != nil {
+			return nil, e
 		}
 		prev, info, e := readConfig(token)
 		if e != nil {
@@ -215,32 +184,15 @@ func (a app) installTarget(id int64, target, model, secret string) (result, erro
 			return nil, configConflict
 		}
 		if info == nil || !private(info) {
-			if e = commitConfig(token, info, prev, []byte(secret)); e != nil {
-				return nil, e
-			}
-			if info == nil {
-				created, _ = os.Lstat(token)
-			}
+			changes = append(changes, change{token, info, prev, []byte(secret)})
 		}
+	} else {
+		token = ""
 	}
-	// Keep backups outside project and application directories. Never place a
-	// copy of an existing secret next to a file under source control.
-	if original != nil && !bytes.Equal(old, data) {
-		backupDir := filepath.Join(a.dir, "backups")
-		if err = ensureDir(home, backupDir); err == nil {
-			out["backup"], err = privateTemp(backupDir, target+"-*", old)
-		}
+	if original == nil || !bytes.Equal(old, data) || !private(original) {
+		changes = append(changes, change{path, original, old, data})
 	}
-	if err == nil && (original == nil || !bytes.Equal(old, data) || !private(original)) {
-		err = commitConfig(path, original, old, data)
-	}
-	if err != nil {
-		if now, e := os.Lstat(token); created != nil && e == nil && os.SameFile(created, now) {
-			_ = os.Remove(token)
-		}
-		return nil, err
-	}
-	return out, nil
+	return a.applyChanges(out, token, changes)
 }
 
 // Walk only the selected user directory. Do not follow a symlink in any component.
@@ -380,4 +332,47 @@ func claudeSettings(old []byte, site, secret, model string) ([]byte, error) {
 		return nil, configUnsafe
 	}
 	return append(b, '\n'), nil
+}
+
+func (a app) targetPath(home string, id int64, target string) (string, error) {
+	var err error
+	dir := filepath.Join(a.dir, "keys")
+	file := strconv.FormatInt(id, 10) + ".env"
+	switch target {
+	case "env":
+	case "project":
+		dir, err = projectDir()
+		file = ".env.local"
+	case "claude":
+		dir = filepath.Join(home, ".claude")
+		file = "settings.json"
+	case "codex":
+		dir = filepath.Join(home, ".codex")
+		file = "tok.config.toml"
+		if v := os.Getenv("CODEX_HOME"); v != "" {
+			dir = filepath.Clean(v)
+		}
+	case "workbuddy":
+		dir = filepath.Join(home, ".workbuddy")
+		file = "models.json"
+	case "opencode":
+		root := filepath.Join(home, ".config")
+		if v := os.Getenv("XDG_CONFIG_HOME"); v != "" {
+			root = filepath.Clean(v)
+		}
+		dir = filepath.Join(root, "opencode")
+		file = "opencode.json"
+		if _, e := os.Lstat(filepath.Join(dir, "opencode.jsonc")); e == nil {
+			if _, e = os.Lstat(filepath.Join(dir, file)); !errors.Is(e, os.ErrNotExist) {
+				return "", configConflict
+			}
+			file = "opencode.jsonc"
+		}
+	default:
+		return "", problem("invalid_arguments")
+	}
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, file), nil
 }

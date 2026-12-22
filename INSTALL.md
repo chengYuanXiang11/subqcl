@@ -1,0 +1,45 @@
+# TOK 助手 · 开发站 0.4.0
+
+## 接入网关前
+
+安装助手和改变模型请求去向是两个步骤。查用量、钱包或账单时不要修改模型配置。只有用户明确要接入网关时才进入以下流程。
+
+1. 先运行 `subqcl gateway status`。仅报告已知恢复点和配置状态。检测到 CC Switch 不等于它正在管理当前客户端。询问「直接配置当前客户端、交给 CC Switch 管理，还是只看手动接入说明？」有明确选择时沿用。不要同时使用两种管理方式。已有 CC Switch 管理时优先推荐它。用户明确要求记住选择时可运行 `subqcl gateway remember codex ccswitch`，按实际客户端和选择替换。用 clear 清除，偏好不代表写入授权。
+2. 用 available_models、diagnose 核对账号下的 Key 编号、分组和模型。执行 `subqcl gateway check '{"target":"codex","mode":"direct","key_id":12,"model":"MODEL_ID"}'`，按实际值替换。可用本地 MCP gateway_check。检查结果只代表可见性和候选协议。失败、协议未知或冲突时停止，不自动换 Key，不发送付费探测。
+3. direct 只在预检通过后调用 key_configure，交给本人单次确认。直连 Codex 使用独立配置，运行 `codex --profile tok` 临时启用。写入后报告备份 ID、rollback、restore_file。用 gateway_status 核对磁盘，客户端加载和实际请求单独验证。原配置已被其他工具修改时不强制恢复。
+4. ccswitch 只展示 gateway_check 返回的本站 /keys#tok-import? 链接，用户在登录后的网页核对目标、模型、Key，再亲自打开 CC Switch 确认。默认仅导入，核对启用开关和当前供应商。不要向聊天、日志或剪贴板传递含密钥的协议链接，不执行 key_configure，不代替用户导入。回退时用 CC Switch 切回原供应商并移除新条目。
+5. manual 只给出接入步骤和本站 /keys 地址。不要写文件或要求提供原文。仅远程 MCP 的宿主不能直接写本机，改为提供说明。
+6. 直连恢复无需联网或 AI。运行 `subqcl backup list`、`subqcl rollback --id <恢复点编号>` 或双击本次 restore_file。恢复前退出相关客户端，恢复后重新打开。用户改过文件时停止并提示人工合并。不要把备份贴到聊天中。
+
+## 安装及使用
+
+请在当前 AI 客户端安装并连接我的 TOK 助手（https://subaihubda.koudingvip.com），完成后直接查询今天的用量。助手安装可自动选择连接方式。本次仅安装、连接和只读查询，不修改项目、不操作密钥、不发起付费调用。
+
+一、准备技能和连接
+优先审阅并使用同版本安装包内的 skill/SKILL.md，单独获取时 GET https://subaihubda.koudingvip.com/skills/subqcl/SKILL.md，核对来源、name: subqcl 和 description。按当前客户端的个人技能规范安装或复用；保留同名自定义内容。文件已保存和技能已加载要分别验证。若不支持技能或需要重载，按本指令继续。若旧版技能中的等待顺序不同，以本次配对步骤为准。
+只查当前客户端已提供的工具、同名服务和个人技能目录，不遍历配置文件、应用目录或其他客户端。下载到临时目录。优先复用当前客户端同站点、同账号的有效连接。已完成远程 OAuth 就沿用远程连接。否则，能运行本机命令就使用下面的本地流程，不能运行命令才使用远程流程。只走一条路径，站点、账号或配置冲突时先问我。
+
+二、本地流程
+1. 复用可信的 subqcl 0.4.0。需要安装时优先运行 npm install -g subqcl@0.4.0-beta.0 --include=optional --ignore-scripts --registry=https://registry.npmjs.org/ 。无 Node.js 时使用 GitHub 预发行版 https://github.com/chengYuanXiang11/subqcl/releases/tag/v0.4.0-beta.0 或本站 https://subaihubda.koudingvip.com/downloads/subqcl/manifest.json 中匹配平台的安装包，核对 SHA-256 后解压。校验异常停止。用 subqcl --help 核对站点和原生版本。
+2. 先执行 subqcl status。authorized 直接到第 3 步。配对中复用原申请。只有 not_authorized 才单独执行 subqcl login --start。
+一旦返回 authorization_pending，下一步必须先单独发一条用户可见的聊天消息，填入本次真实值。终端输出、工具卡片和“我将展示”都不算。核对 verification_uri 为 https://subaihubda.koudingvip.com/devices，verification_uri_complete 为同一地址加 #code= 和本次 user_code，把 expires_at 从 Unix 秒转成本地截止时间并注明时区。若链接、码或时间异常就停止，不转发可疑链接。首条消息必须同时列出完整链接和备用网址，不能省略任一个。替换所有字段。
+“[打开 TOK 授权页](verification_uri_complete) · 备用网址 verification_uri
+配对码 **user_code**，expires_at 前有效。链接打不开或登录后输入框为空时，请在手机或电脑打开备用网址，登录后把此码粘贴到「设备配对码」。
+本次只查用量，不发起付费调用。首次授权默认只读，密钥管理和付费调用需单独开启。核对账号、权限和期限，同意再点「确认授权」。不要把验证码或回调地址发给我。”
+如果无法保证即时送达（包括不确定时），最终回复发上述消息并加“网页确认后请回复‘已确认’，我再继续”。本轮立即结束，不打开浏览器、不等待。
+能即时送达时加“确认后我会自动继续，无需回复”。默认由本人点链接。仅在用户要求且消息已发出后尝试打开系统浏览器一次。失败或无法确认时立即在聊天里说明并重发手动步骤、链接、码和截止时间，不换码。
+仅在即时通知已发出，或跨轮用户明确表示已在网页确认后，运行一次 subqcl login --resume。不要把申请和等待合并执行，不用 login --wait。跨轮先查状态，仍为原申请且有效才恢复。“打不开”只重发手动指引。已有等待或 device_busy 时回到原进程，无原码就指引查看原对话，不编造、不另开等待。拒绝或过期后停止，即使状态变回未授权也不自动申请。过期请用户回复“重新配对”。
+3. 收到 authorized 后执行 subqcl me。若支持本地 MCP，用当前客户端的管理入口注册或复用 tok-local，传输 stdio，命令为 subqcl 的绝对路径，唯一参数为 mcp。它和 CLI 共用设备授权，不再登录。工具已加载时用 status 和 me 核对同一账号；若尚未加载或不支持注册，不等待，直接通过已授权的 CLI 继续。只有权限包含 usage 时才用可用的本地工具 usage 或 subqcl usage 查询一次。
+
+三、远程流程
+在当前客户端复用或添加 tok，地址 https://subaihubda.koudingvip.com/mcp，传输 Streamable HTTP。仅在需要时启动一次原生 OAuth，由我在浏览器确认并自动回调，不用 --no-browser。授权成功后只检查当前会话的工具一次。若缺失，立即停止，提示我在同一客户端新开会话并发送“继续用已授权的 TOK 查今日用量”。不切换 CLI，不重复登录。新会话仍失败时请我检查客户端中的 TOK 连接是否已启用，不循环重开。工具可用时调用 connection_status，确认已连接且 allowed_tools 包含 usage 后再调用 usage。
+
+四、核验与后续任务
+全程用日常语言，只说当前要做什么和下一步，避免堆砌技术细节。简报实际连接方式、技能和工具状态、账号 ID、到期时间、今日请求数、Token 和实际费用 actual_cost（美元）。失败说明卡点和下一步，不能用零代替失败。403 时引导核对账号和用量权限。管理授权见 https://subaihubda.koudingvip.com/profile/devices。
+以后按我的具体请求查询余额、按模型分析用量、管理本人密钥或调用模型。涉及写入或消费时核对目标，仅执行我明确要求的动作。管理员操作由本人在站点复核。禁止代批、索取回调地址或验证码、搜索凭据、启动 app-server 或写脚本绕过客户端。
+余额优先 wallet，展示可用、现金、授信、已用和剩余信用及冻结，缺字段不当零，不混入密钥限额。支付订单查 recharges，入账及调账查 transactions，消费查 billing，套餐查 subscriptions，配额查 quotas。模型先查 available_models，结合 pricing 和 diagnose 核对价格、密钥编号、名称、分组及兼容性。有实质差异时先问我。
+用户要使用已有密钥时先查 subqcl keys，必要时按 page 翻页，结合 groups 核对名称和分组。查询模型时，拿列表中的 id 作为正整数 key_id 调 models，不能传 id 或 group_id。模型列出仅表示可见，不能承诺调用成功。CLI 和 MCP 的 keys、key_create 都不返回明文。不要为查看而新建，不索取、不回显密钥。遇到 invalid_arguments 先看返回的参数或 subqcl models --help 等对应帮助，MCP 看工具参数定义，禁止用 strings 扫描程序。
+仅当我明确选择直连时，用本机 key_configure，传 key_id 和 target。新目标需 subqcl 0.4.0 或以上。先核对客户端版本和模型 ID。按我指定的客户端或当前宿主选 target，Claude Code 用 claude，Codex CLI 用 codex，WorkBuddy 桌面版用 workbuddy，OpenCode 用 opencode。无法识别或多选时才问我。传精确 model。Codex 用 codex --profile tok，WorkBuddy 和 OpenCode 提醒选择 TOK 模型。普通项目仅在当前项目确认会加载且 Git 忽略 .env.local 时用 project，其他情况用 env 私有文件配合项目的服务端加载方式。冲突时不覆盖。写入成功与实际模型调用分开说明。新建后直接复用返回的编号，配置失败不要重复创建。收到 confirmation_required 时展示 https://subaihubda.koudingvip.com/profile/devices 的本次链接、Key 编号、目标、模型和有效期。仅在我本人批准后用原参数继续一次。无需长期开放全部密钥，已保存的密钥在撤销后仍有效。只汇报路径和状态，不读回文件，不执行 key_reveal，不在聊天显示密钥。仅远程、旧版本或本人要手动查看时，请我到 https://subaihubda.koudingvip.com/keys 点「使用密钥」。
+
+五、仅当我明确要求接入或更新项目 API 时执行
+每次先通过 GET 读取最新公开文档 https://subaihubda.koudingvip.com/docs/ai.json，无需凭据，记录获取时间与版本。依据文档检查语言、框架、SDK 和现有调用，用 /v1/models 核对已配置密钥可用的模型。直接完成最小且完整的改动，保留无关行为，处理认证、响应、超时、错误及需要的流式或异步流程。仅对可安全重复的操作做有界重试。遵循项目的服务端密钥约定，默认 TOK_API_KEY，只提供占位符，不把密钥写进前端、源码、日志或聊天。运行相关测试，凭据、费用范围和授权均已确认时，最多一次低成本真实验证，不重复提交计费任务。汇报文件、配置、文档时间、验证结果和未验证项。把必要问题一次问清，继续不受影响的工作。使用我们日常沟通的语言回复。

@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const version = "0.3.0"
+const version = "0.4.0"
 
 // Fixed for each release. Never take a credential destination from a project,
 // an environment variable or the server's token response.
@@ -327,6 +327,25 @@ func (a app) query(action string, s session) (result, error) {
 
 func (a app) run(args []string) (out result, err error) {
 	const bad = problem("invalid_arguments")
+	if len(args) > 0 && (args[0] == "backup" || args[0] == "rollback" || args[0] == "gateway") {
+		if len(args) == 2 && args[1] == "--help" {
+			return result{"usage": []string{"gateway status", "gateway remember <target> direct|ccswitch|manual|clear", "gateway check '<json>'", "backup list", "rollback [--target client | --id backup_id]"}}, nil
+		}
+		if args[0] == "gateway" {
+			if len(args) == 4 && args[1] == "remember" {
+				return a.remember(args[2], args[3])
+			}
+			if len(args) == 2 && args[1] == "status" {
+				args = []string{"gateway_status"}
+			} else if len(args) == 3 && args[1] == "check" {
+				args = []string{"gateway_check", args[2]}
+			} else {
+				return nil, bad
+			}
+		} else {
+			return a.offline(args)
+		}
+	}
 	if len(args) == 2 && args[1] == "--help" {
 		if args[0] == "login" {
 			return result{"command": "login", "site": a.site, "version": version,
@@ -371,6 +390,9 @@ func (a app) run(args []string) (out result, err error) {
 			}
 			return result{"state": "manual", "npm_global_only": cmd, "native_releases": "https://github.com/chengYuanXiang11/subqcl/releases", "note": "No changes made. Revoke unwanted grants separately and remove only the matching Skill and MCP registration."}, nil
 		}
+	}
+	if action == "gateway_status" && (len(args) == 1 || len(args) == 2 && args[1] == "{}") {
+		return a.offline(args)
 	}
 	spec, known := lookupCommand(action)
 	if !known || action == "login_start" || action == "login_resume" {

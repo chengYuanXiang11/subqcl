@@ -227,9 +227,10 @@ func TestMCPStdioMatrix(t *testing.T) {
 		t.Fatal("non-interactive key_reveal must fail without exposing credentials")
 	}
 	const reveal = "actions/configure_once"
+	preflight := exchange{"actions/models", keyArgs, `{"models":[{"id":"demo"}]}`}
 	const envRequest = `{"key_id":55,"target":"env","model":""}`
 	const claudeRequest = `{"key_id":55,"target":"claude","model":""}`
-	denied := call("key_configure", claudeArgs, "key_export_required", exchange{reveal, claudeRequest, `{"error":"key_export_required","message":"never-display"}`})
+	denied := call("key_configure", claudeArgs, "key_export_required", preflight, exchange{reveal, claudeRequest, `{"error":"key_export_required","message":"never-display"}`})
 	if hint, _ := denied["hint"].(string); hint == "" || denied["manage"] != server.URL+"/profile/devices" {
 		t.Fatal("missing device-specific authorization guidance")
 	}
@@ -239,7 +240,7 @@ func TestMCPStdioMatrix(t *testing.T) {
 		`{"id":55,"key":"never-display\nEXTRA=1"}`,
 		`{"id":55,"key":"$(never-display)"}`,
 	} {
-		call("key_configure", keyArgs, "unexpected_response", exchange{reveal, envRequest, reply})
+		call("key_configure", keyArgs, "unexpected_response", preflight, exchange{reveal, envRequest, reply})
 	}
 	for _, path := range []string{envPath, claudePath} {
 		if _, err := os.Lstat(filepath.Dir(path)); !os.IsNotExist(err) {
@@ -264,13 +265,19 @@ func TestMCPStdioMatrix(t *testing.T) {
 			t.Fatal("target configuration failed", target)
 		}
 	}
-	check(call("key_configure", keyArgs, "", readKey), fmt.Sprintf(`{"state":"configured","key_id":55,"target":"env","file":%q}`, envPath))
+	verifyWrite := func(r result, path string) {
+		t.Helper()
+		if r["state"] != "configured" || r["file"] != path || r["file_verified"] != true || r["restore_file"] == nil || r["rollback"] == nil {
+			t.Fatal("missing recovery metadata")
+		}
+	}
+	verifyWrite(call("key_configure", keyArgs, "", preflight, readKey), envPath)
 	if string(readPrivateConfig(t, envPath)) != "TOK_API_KEY="+testConfigKey+"\n" {
 		t.Fatal("wrong environment file")
 	}
-	check(call("key_configure", claudeArgs, "", exchange{reveal, claudeRequest, readKey.reply}), fmt.Sprintf(`{"state":"configured","key_id":55,"target":"claude","file":%q}`, claudePath))
+	verifyWrite(call("key_configure", claudeArgs, "", preflight, exchange{reveal, claudeRequest, readKey.reply}), claudePath)
 	checkClaudeConfig(t, claudePath, server.URL, "1")
-	conflict := call("key_configure", claudeArgs, "config_conflict", exchange{reveal, claudeRequest, `{"id":55,"key":"never-display"}`})
+	conflict := call("key_configure", claudeArgs, "config_conflict", preflight, exchange{reveal, claudeRequest, `{"id":55,"key":"never-display"}`})
 	if hint, _ := conflict["hint"].(string); hint == "" {
 		t.Fatal("missing configuration conflict guidance")
 	}
@@ -305,6 +312,8 @@ func TestMCPStdioMatrix(t *testing.T) {
 		}
 		check(call(step.name, step.args, "", req), step.reply)
 	}
+	call("gateway_status", "{}", "")
+	call("gateway_check", `{"target":"codex"}`, "")
 	// A failed paid request must not be replayed or echo the upstream error.
 	const chat = `{"key_id":55,"model":"demo","prompt":"ping"}`
 	call("chat", chat, "service_unavailable", exchange{"actions/chat", chat, `{"error":"never-display"}`})

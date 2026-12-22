@@ -78,6 +78,11 @@ func testToken(ch string) string { return strings.Repeat("a", 32) + "." + string
 // Interop mode only exists in the test binary. Trust the loopback fixture's
 // certificate without changing platform trust or skipping TLS verification.
 func TestMain(m *testing.M) {
+	// The recovery launcher copies this test executable instead of the installed binary.
+	if len(os.Args) == 4 && os.Args[1] == "rollback" && os.Args[2] == "--id" {
+		main()
+		os.Exit(0)
+	}
 	if cert := os.Getenv("SUBQCL_TEST_TLS"); cert != "" {
 		origin = os.Getenv("SUBQCL_TEST_ORIGIN")
 		if !strings.HasPrefix(origin, "https://127.0.0.1:") {
