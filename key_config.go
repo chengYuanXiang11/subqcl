@@ -12,15 +12,6 @@ import (
 	"unicode/utf8"
 )
 
-// The raw value must never become an MCP tool result.
-func lookupCommand(name string) (command, bool) {
-	if name == "key_reveal" {
-		return command{"仅供本人在交互式终端按编号查看密钥，不可由 AI 执行。配置请用 key_configure。", "!key_id:int", true, false}, true
-	}
-	spec, ok := commands[name]
-	return spec, ok
-}
-
 const (
 	configConflict = problem("config_conflict")
 	configUnsafe   = problem("unsafe_config")
@@ -32,14 +23,9 @@ func (a app) useKey(op string, in result, s *session) (result, error) {
 	id, _ := in["key_id"].(json.Number).Int64()
 	target, _ := in["target"].(string)
 	var prior *snapshot
-	purpose := ""
 	var cap modelCapability
 	var model, verification string
-	if op == "key_reveal" {
-		if !interactiveTerminal(os.Stdin) || !interactiveTerminal(os.Stdout) {
-			return nil, problem("terminal_required")
-		}
-	} else {
+	{
 		var err error
 		target, err = resolveTarget(target)
 		if err != nil {
@@ -61,7 +47,7 @@ func (a app) useKey(op string, in result, s *session) (result, error) {
 				return nil, configConflict
 			}
 			requested = prior.Model
-			purpose = "rotate"
+
 		}
 		model, verification, err = a.selectModel(id, target, requested, s, &cap)
 
@@ -78,59 +64,27 @@ func (a app) useKey(op string, in result, s *session) (result, error) {
 		}
 	}
 	var reply struct {
-		ID      int64     `json:"id"`
-		Key     string    `json:"key"`
-		Request *approval `json:"request"`
-		Receipt string    `json:"request_id"`
-		Check   bool      `json:"check_after_write"`
-		Group   int64     `json:"group_id"`
+		ID        int64  `json:"id"`
+		Key       string `json:"key"`
+		Name      string `json:"key_name"`
+		Operation string `json:"operation_id"`
+		Group     int64  `json:"group_id"`
 	}
-	method, body := "key_reveal", result{"key_id": id}
-	if op == "gateway_rotate" || op == "key_configure" {
-		method = "configure_once"
-		if request, ok := in["request_id"].(string); ok {
-			if !idPattern.MatchString(request) {
-				return nil, problem("invalid_arguments")
-			}
-			body["request_id"] = request
-		}
-		if prior != nil {
-			body["previous_key_id"] = prior.KeyID
-			body["binding"] = prior.ID
-		} else if target == "project" {
-			dir, e := projectDir()
-			if e != nil {
-				return nil, e
-			}
-			body["binding"] = digest([]byte(dir))
-		}
-		body["target"] = target
-		body["model"] = model
+	body := result{"key_id": id, "target": target, "model": model, "group_id": cap.Group}
+	if e := a.call("configure_module", body, s, &reply); e != nil {
+		return nil, e
 	}
-	if err := a.call(method, body, s, &reply); err != nil {
-		return nil, err
-	}
-	if r := reply.Request; r != nil {
-		if resume, _ := in["request_id"].(string); resume != "" && resume != r.RequestID || r.Purpose != purpose || prior != nil && (r.Binding != prior.ID || r.Previous != prior.KeyID) || op == "key_reveal" || r.ID != id || r.Target != target || r.Model != model || !idPattern.MatchString(r.RequestID) || reply.Key != "" {
-			return nil, protocol
-		}
-		if r.State == "denied" {
-			return nil, problem("configuration_denied")
-		}
-		if r.State != "pending" {
-			return nil, protocol
-		}
-		return a.pendingApproval(*r), nil
-	}
-	if reply.ID != id || !safeKey.MatchString(reply.Key) {
+	if reply.ID != id || !safeKey.MatchString(reply.Key) || !idPattern.MatchString(reply.Operation) {
 		return nil, protocol
 	}
-	if op == "key_reveal" {
-		return result{"id": id, "key": reply.Key}, nil
-	}
-	if reply.Group > 0 && cap.Group > 0 && cap.Group != reply.Group {
+	if cap.Group > 0 && reply.Group != cap.Group {
 		return nil, problem("configuration_changed")
 	}
+	if strings.Contains(reply.Name, reply.Key) {
+		reply.Name = ""
+	}
+	reply.Name = safeLabel(reply.Name)
+	a.keyName = reply.Name
 	a.boundGroup = cap.Group
 	var out result
 	var err error
@@ -139,44 +93,49 @@ func (a app) useKey(op string, in result, s *session) (result, error) {
 	} else {
 		out, err = a.installWithCapabilities(id, target, model, reply.Key, cap.Tools)
 	}
-	if err == nil && agentProtocols[target] != "" && model != "" {
+	if err == nil && directClient(target) && model != "" {
 		out["runtime_verified"] = false
 		out["billable_call_verified"] = false
-		out["next"] = "subqcl gateway diagnose " + target
-		if reply.Check {
-			// Preserve the restore command even when the remote read-only check fails.
-			check, checkErr := a.connection("connection_check", target, id, model, digest([]byte(reply.Key)), cap.Group, "", "", s)
-			if checkErr != nil {
-				check = commandError("connection_check", checkErr)
+		out["display_name"] = modelLabel(model, reply.Name)
+		next := "subqcl gateway diagnose " + target
+		backup, _ := out["backup_id"].(string)
+		if backup != "" {
+			next += " " + backup
+		}
+		out["next"] = next
+		check, checkErr := a.connection("connection_check", target, id, model, digest([]byte(reply.Key)), cap.Group, "", "", s)
+		if checkErr != nil {
+			check = commandError("connection_check", checkErr)
+		}
+		out["post_check"] = check
+		switch {
+		case out["changed"] != true || out["credential_changed"] == false:
+			out["test_state"] = "unchanged"
+		case check["state"] != "gateway_visible" || backup == "":
+			out["test_state"] = "check_failed"
+		default:
+			// Bind the test to the newly verified entry. No guessed key, fallback or replay.
+			verified, e := a.connectionFromSnapshot("gateway_probe", result{"target": target, "backup_id": backup, "operation_id": reply.Operation}, s)
+			if e != nil {
+				out["test_state"] = "unconfirmed"
+				switch e {
+				case problem("pricing_unavailable"), problem("probe_budget_exceeded"), problem("key_module_required"), problem("configuration_changed"):
+					out["test_state"] = "skipped"
+				}
+				out["test"] = commandError("gateway_probe", e)
+			} else {
+				out["test_state"] = verified["state"]
+				out["test"] = verified
+				out["billable_call_verified"] = verified["billable_call_verified"]
 			}
-			out["post_check"] = check
-			if check["state"] == "gateway_visible" && out["backup_id"] != nil {
-				out["optional_paid_test"] = "subqcl gateway probe " + target + " " + out["backup_id"].(string)
-			}
-		} else {
-			out["post_check"] = result{"state": "server_upgrade_required"}
 		}
 	}
 	if err == nil && verification != "" {
 		out["model_check"] = verification
 		if cap.Group > 0 {
 			out["group_id"] = cap.Group
-			out["key_name"] = cap.KeyName
+			out["key_name"] = reply.Name
 			out["group_name"] = cap.GroupName
-		}
-	}
-	if reply.Check && idPattern.MatchString(reply.Receipt) {
-		state := "client_failed"
-		if err == nil {
-			state = "client_written"
-			if check, ok := out["post_check"].(result); ok && check["state"] == "gateway_visible" {
-				state = "client_checked"
-			}
-		}
-		var ack struct{ State string }
-		ackErr := a.call("configuration_result", result{"request_id": reply.Receipt, "state": state}, s, &ack)
-		if err == nil {
-			out["receipt_sent"] = ackErr == nil && ack.State == "recorded"
 		}
 	}
 	return out, err
@@ -248,7 +207,7 @@ func (a app) installWithCapabilities(id int64, target, model, secret string, too
 		}
 		data, err = openCodeSettings(old, a.site, model, token)
 	case "workbuddy":
-		data, err = workBuddySettings(old, a.site, model, secret, tools)
+		data, err = workBuddySettings(old, a.site, model, secret, tools, a.keyName)
 		out["supports_tools"] = tools
 	}
 	if err != nil {

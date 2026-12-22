@@ -46,6 +46,28 @@ func TestSetupMatrix(t *testing.T) {
 			if !bytes.Equal(readPrivateConfig(t, p.skill), skillSource) {
 				t.Fatal("skill mismatch")
 			}
+			var assets []string
+			for _, dir := range []string{"references", "clients"} {
+				files, err := skillAssets.ReadDir("skill/" + dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, entry := range files {
+					relative := dir + "/" + entry.Name()
+					if !bytes.Contains(skillSource, []byte("("+relative+")")) {
+						t.Fatal("missing skill link", relative)
+					}
+					asset := filepath.Join(filepath.Dir(p.skill), relative)
+					expected, err := skillAssets.ReadFile("skill/" + relative)
+					if err != nil || !bytes.Equal(expected, readPrivateConfig(t, asset)) {
+						t.Fatal("bad reference", relative)
+					}
+					assets = append(assets, asset)
+				}
+			}
+			if len(assets) != 14 {
+				t.Fatal(len(assets))
+			}
 			data := readPrivateConfig(t, p.config)
 			if !bytes.Contains(data, []byte("not-executed")) || !bytes.Contains(data, []byte("tok-local")) {
 				t.Fatal("lost another service")
@@ -63,6 +85,11 @@ func TestSetupMatrix(t *testing.T) {
 			}
 			if !bytes.Equal(readPrivateConfig(t, p.config), original) {
 				t.Fatal("restore changed unrelated configuration")
+			}
+			for _, file := range assets {
+				if _, err := os.Stat(file); !os.IsNotExist(err) {
+					t.Fatal("reference left behind", file)
+				}
 			}
 			if _, e = os.Stat(p.skill); !os.IsNotExist(e) {
 				t.Fatal("new skill remained after rollback")
@@ -110,7 +137,7 @@ func TestSetupSafety(t *testing.T) {
 	}
 }
 func TestCompareBeta(t *testing.T) {
-	for v, want := range map[string]int{"0.4.0-beta.1": -1, "0.6.0-beta.0": 0, "0.6.0-beta.10": 1, "0.10.0-beta.0": 1} {
+	for v, want := range map[string]int{"0.4.0-beta.1": -1, "0.7.0-beta.0": 0, "0.7.0-beta.10": 1, "0.10.0-beta.0": 1} {
 		diff, err := compareBeta(v)
 		if err != nil || diff*want <= 0 && !(diff == 0 && want == 0) {
 			t.Fatal(v, diff, err)

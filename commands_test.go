@@ -148,7 +148,7 @@ func TestCommandErrorsGuideWithoutEchoingInput(t *testing.T) {
 		if !ok || hint["command"] != name || hint["fields"] == nil {
 			t.Fatal("missing usage")
 		}
-		if name == "models" && hint["example"].(result)["key_id"] != 12 {
+		if name == "models" && hint["example"].(result)["key_id"] != "<selected key_id>" {
 			t.Fatal("invalid models example")
 		}
 	}

@@ -22,6 +22,7 @@ type recoveryFile struct {
 	MCPField, MCPDigest                 string
 }
 type snapshot struct {
+	DisplayName                                     string
 	EntryDigest                                     string
 	GroupID                                         int64
 	ConfigPath, TokenDigest                         string
@@ -71,7 +72,7 @@ func (a app) snapshots() ([]snapshot, error) {
 		}
 		raw, fi, e := readConfig(filepath.Join(dir, name))
 		var s snapshot
-		if e != nil || fi == nil || !private(fi) || json.Unmarshal(raw, &s) != nil || s.ID+".json" != name || len(s.Files) < 1 || len(s.Files) > 2 {
+		if e != nil || fi == nil || !private(fi) || json.Unmarshal(raw, &s) != nil || s.ID+".json" != name || len(s.Files) < 1 || len(s.Files) > 2 && (!strings.HasPrefix(s.Target, "assistant-") || len(s.Files) > 32) {
 			return nil, configUnsafe
 		}
 		list = append(list, s)
@@ -150,7 +151,7 @@ func (a app) applyChanges(out result, token string, changes []change) (result, e
 	model, _ := out["model"].(string)
 	keyID, _ := out["key_id"].(int64)
 	configPath, _ := out["file"].(string)
-	s := snapshot{GroupID: a.boundGroup, ConfigPath: configPath, KeyID: keyID, ID: hex.EncodeToString(r[:]), Target: target, Model: model, Site: a.site, Created: time.Now().UnixNano(), Token: token, State: "prepared"}
+	s := snapshot{DisplayName: modelLabel(model, a.keyName), GroupID: a.boundGroup, ConfigPath: configPath, KeyID: keyID, ID: hex.EncodeToString(r[:]), Target: target, Model: model, Site: a.site, Created: time.Now().UnixNano(), Token: token, State: "prepared"}
 	for _, c := range changes {
 		parent, e := filepath.EvalSymlinks(filepath.Dir(c.path))
 		if e != nil {

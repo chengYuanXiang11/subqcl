@@ -26,7 +26,7 @@ func TestMCPStdioMatrix(t *testing.T) {
 	type exchange struct {
 		path, body, reply string
 	}
-	pending := make(chan exchange, 3)
+	pending := make(chan exchange, 6)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var want exchange
 		select {
@@ -61,7 +61,7 @@ func TestMCPStdioMatrix(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		switch want.reply {
-		case `{"error":"admin_required"}`, `{"error":"key_export_required","message":"never-display"}`:
+		case `{"error":"admin_required"}`, `{"error":"key_module_required","message":"never-display"}`:
 			w.WriteHeader(http.StatusForbidden)
 		case `{"error":"never-display"}`:
 			w.WriteHeader(http.StatusServiceUnavailable)
@@ -223,18 +223,18 @@ func TestMCPStdioMatrix(t *testing.T) {
 	stdout, err := revealCLI.Output()
 	var rejection result
 	if err == nil || len(stdout) != 0 || json.Unmarshal(cliErr.Bytes(), &rejection) != nil ||
-		rejection["error"] != "terminal_required" || strings.Contains(cliErr.String(), "never-display") {
+		rejection["error"] != "invalid_arguments" || strings.Contains(cliErr.String(), "never-display") {
 		t.Fatal("non-interactive key_reveal must fail without exposing credentials")
 	}
-	const reveal = "actions/configure_once"
+	const reveal = "actions/configure_module"
 	preflight := exchange{"actions/models", keyArgs, `{"models":[{"id":"demo"}]}`}
-	const envRequest = `{"key_id":55,"target":"env","model":""}`
-	const claudeRequest = `{"key_id":55,"target":"claude","model":"demo"}`
+	const envRequest = `{"key_id":55,"target":"env","model":"","group_id":0}`
+	const claudeRequest = `{"key_id":55,"target":"claude","model":"demo","group_id":7}`
 	claudeCaps := exchange{"actions/model_capabilities", `{"key_id":55,"model":"demo"}`, `{"key_id":55,"group_id":7,"model":"demo","basis":"key_group","candidate_endpoints":["messages"]}`}
 	call("key_configure", claudeArgs, "protocol_mismatch", preflight, exchange{claudeCaps.path, claudeCaps.body, `{"key_id":55,"group_id":7,"model":"demo","basis":"non_text","candidate_endpoints":[]}`})
 	call("key_configure", claudeArgs, "protocol_mismatch", preflight, exchange{claudeCaps.path, claudeCaps.body, `{"key_id":55,"group_id":7,"model":"demo","basis":"key_group","candidate_endpoints":["chat"]}`})
-	denied := call("key_configure", claudeArgs, "key_export_required", preflight, claudeCaps, exchange{reveal, claudeRequest, `{"error":"key_export_required","message":"never-display"}`})
-	if hint, _ := denied["hint"].(string); hint == "" || denied["manage"] != server.URL+"/profile/devices" {
+	denied := call("key_configure", claudeArgs, "", preflight, claudeCaps, exchange{reveal, claudeRequest, `{"error":"key_module_required","message":"never-display"}`})
+	if hint, _ := denied["hint"].(string); hint == "" || denied["state"] != "module_required" {
 		t.Fatal("missing device-specific authorization guidance")
 	}
 	for _, reply := range []string{
@@ -251,9 +251,9 @@ func TestMCPStdioMatrix(t *testing.T) {
 		}
 	}
 	enabled := status
-	enabled.reply = strings.Replace(status.reply, `"assistant":true`, `"assistant":true,"key_export":true`, 1)
-	check(call("status", "{}", "", enabled), strings.Replace(authorized, `"paid_chat"`, `"paid_chat","key_export"`, 1))
-	readKey := exchange{reveal, envRequest, `{"id":55,"key":"` + testConfigKey + `","private":"never-display"}`}
+	enabled.reply = strings.Replace(status.reply, `"assistant":true`, `"assistant":true,"key_module":true`, 1)
+	check(call("status", "{}", "", enabled), strings.Replace(authorized, `"paid_chat"`, `"key_module","paid_chat"`, 1))
+	readKey := exchange{reveal, envRequest, `{"id":55,"key":"` + testConfigKey + `","operation_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","group_id":7,"private":"never-display"}`}
 	// Only release the key after model visibility and protocol checks.
 	listModels := exchange{"actions/models", keyArgs, `{"models":[{"id":"demo"},{"id":"demo-flash"}]}`}
 	catalog := exchange{"actions/model_capabilities", `{"key_id":55,"model":"demo"}`, `{"key_id":55,"group_id":7,"model":"demo","basis":"key_group","candidate_endpoints":["chat","responses"]}`}
@@ -261,9 +261,12 @@ func TestMCPStdioMatrix(t *testing.T) {
 	const codexArgs = `{"key_id":55,"target":"codex","model":"demo"}`
 	call("key_configure", `{"key_id":55,"target":"codex"}`, "model_required", listModels)
 	call("key_configure", codexArgs, "protocol_mismatch", exchange{catalog.path, catalog.body, `{"key_id":55,"group_id":7,"model":"demo","basis":"key_group","candidate_endpoints":["chat"]}`})
+	checkWrite := func(target string) exchange {
+		return exchange{"actions/connection_check", fmt.Sprintf(`{"target":"%s","model":"demo","key_id":55,"group_id":7,"credential_digest":"%s"}`, target, digest([]byte(testConfigKey))), fmt.Sprintf(`{"target":"%s","model":"demo","key_id":55,"state":"check_failed","error":"gateway_unavailable"}`, target)}
+	}
 	for _, target := range []string{"workbuddy", "opencode", "codex"} {
 		args := strings.Replace(codexArgs, "codex", target, 1)
-		out := call("key_configure", args, "", catalog, exchange{reveal, args, readKey.reply})
+		out := call("key_configure", args, "", catalog, exchange{reveal, strings.TrimSuffix(args, "}") + `,"group_id":7}`, readKey.reply}, checkWrite(target))
 		if out["model_check"] != "candidate" || out["target"] != target || out["state"] != "configured" || out["model"] != "demo" {
 			t.Fatal("target configuration failed", target)
 		}
@@ -278,9 +281,9 @@ func TestMCPStdioMatrix(t *testing.T) {
 	if string(readPrivateConfig(t, envPath)) != "TOK_API_KEY="+testConfigKey+"\n" {
 		t.Fatal("wrong environment file")
 	}
-	verifyWrite(call("key_configure", claudeArgs, "", preflight, claudeCaps, exchange{reveal, claudeRequest, readKey.reply}), claudePath)
+	verifyWrite(call("key_configure", claudeArgs, "", preflight, claudeCaps, exchange{reveal, claudeRequest, readKey.reply}, checkWrite("claude")), claudePath)
 	checkClaudeConfig(t, claudePath, server.URL, "1")
-	conflict := call("key_configure", claudeArgs, "config_conflict", preflight, claudeCaps, exchange{reveal, claudeRequest, `{"id":55,"key":"never-display"}`})
+	conflict := call("key_configure", claudeArgs, "config_conflict", preflight, claudeCaps, exchange{reveal, claudeRequest, `{"id":55,"key":"never-display","operation_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","group_id":7}`})
 	if hint, _ := conflict["hint"].(string); hint == "" {
 		t.Fatal("missing configuration conflict guidance")
 	}
@@ -315,7 +318,7 @@ func TestMCPStdioMatrix(t *testing.T) {
 		}
 		check(call(step.name, step.args, "", req), step.reply)
 	}
-	const reqID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
 	const targetOnly = `{"target":"workbuddy"}`
 	expected := fmt.Sprintf(`{"target":"workbuddy","model":"demo","key_id":55,"group_id":7,"credential_digest":"%s"}`, digest([]byte(testConfigKey)))
 	diag := call("gateway_diagnose", targetOnly, "", exchange{"actions/connection_check", expected, `{"target":"workbuddy","model":"demo","key_id":55,"group_id":7,"state":"gateway_visible","history":"no_matching_record"}`})
@@ -323,12 +326,11 @@ func TestMCPStdioMatrix(t *testing.T) {
 	probeArgs := strings.TrimSuffix(expected, "}") + `,"binding":"` + backupID + `"}`
 	rotateArgs := `{"target":"workbuddy","key_id":70,"backup_id":"` + backupID + `"}`
 	rotateCaps := exchange{catalog.path, `{"key_id":70,"model":"demo"}`, `{"key_id":70,"group_id":7,"model":"demo","basis":"key_group","candidate_endpoints":["chat"]}`}
-	call("gateway_rotate", rotateArgs, "", rotateCaps, exchange{reveal, `{"target":"workbuddy","model":"demo","key_id":70,"previous_key_id":55,"binding":"` + backupID + `"}`, `{"request":{"binding":"` + backupID + `","request_id":"` + reqID + `","purpose":"rotate","state":"pending","key_id":70,"previous_key_id":55,"target":"workbuddy","model":"demo","until":4102444800}}`})
-	call("gateway_probe", targetOnly, "", exchange{"actions/probe_once", probeArgs, `{"request":{"binding":"` + backupID + `","request_id":"` + reqID + `","purpose":"probe","state":"pending","key_id":55,"target":"workbuddy","model":"demo","until":4102444800}}`})
-	call("approval_status", `{"request_id":"`+reqID+`"}`, "", exchange{"actions/approval_status", `{"request_id":"` + reqID + `"}`, `{"request_id":"` + reqID + `","purpose":"probe","state":"pending","key_id":55,"target":"workbuddy","model":"demo","until":4102444800}`})
+	call("gateway_rotate", rotateArgs, "", rotateCaps, exchange{reveal, `{"target":"workbuddy","model":"demo","key_id":70,"group_id":7}`, `{"error":"key_module_required","message":"never-display"}`})
+	call("gateway_probe", targetOnly, "", exchange{"actions/probe_module", probeArgs, `{"target":"workbuddy","model":"demo","key_id":55,"state":"probe_inconclusive","error":"gateway_timeout"}`})
 	call("gateway_diagnose", "{}", "invalid_arguments")
 	call("gateway_probe", "{}", "invalid_arguments")
-	call("approval_status", "{}", "invalid_arguments")
+
 	call("gateway_status", "{}", "")
 	call("gateway_check", `{"target":"codex"}`, "")
 	// A failed paid request must not be replayed or echo the upstream error.

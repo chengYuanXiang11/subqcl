@@ -1,0 +1,123 @@
+"""No credentials or network. Exercise release ordering and recovery."""
+import contextlib
+import io
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+api = runpy.run_path(str(Path(__file__).with_name("release.py")))
+release = api["publish"].__globals__
+names = release["PACKAGES"]
+version = release["VERSION"]
+
+
+class ReleaseTests(unittest.TestCase):
+    def setUp(self):
+        self.pkgs = {name: (None, name, name) for name in names}
+        self.live = set()
+        self.calls = []
+        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+        self.enterContext(patch.dict(release, {
+            "publish_one": self.send,
+            "verify": lambda name, digest: name in self.live,
+        }))
+        self.enterContext(patch.object(release["time"], "sleep"))
+
+    def send(self, name):
+        self.calls.append(name)
+        if name == "subqcl":
+            self.assertTrue(set(names[:-1]) <= self.live)
+        self.live.add(name)
+
+    def test_partial_release_and_idempotency(self):
+        self.live.update(names[:2])
+        release["publish"](self.pkgs)
+        release["publish"](self.pkgs)
+        self.assertEqual(self.calls, list(names[2:]))
+
+    def test_ambiguous_write_is_read_back_only(self):
+        def timeout(name):
+            self.send(name)
+            raise subprocess.TimeoutExpired("npm", 180)
+        release["publish_one"] = timeout
+        release["publish"](self.pkgs)
+        self.assertEqual(self.calls, list(names))
+
+    def test_missing_upload_blocks_launcher(self):
+        release["publish_one"] = self.calls.append
+        with self.assertRaises(RuntimeError):
+            release["publish"](self.pkgs)
+        self.assertEqual(self.calls, [names[0]])
+
+    def test_preflight_stops_before_writes(self):
+        def conflict(name, digest):
+            if name == names[-1]:
+                raise ValueError("collision")
+            return False
+        release["verify"] = conflict
+        with self.assertRaises(ValueError):
+            release["publish"](self.pkgs)
+        self.assertFalse(self.calls)
+
+    def test_metadata_and_download_checks(self):
+        verify = api["verify"]
+        name = names[0]
+        entry = {"integrity": "bad", "tarball": release["REGISTRY"] + name + "/-/" + name + "-" + version + ".tgz"}
+        doc = {"dist-tags": {"beta": "999.0.0-beta.0"}, "versions": {}}
+        release["read_registry"] = lambda _: doc
+        with self.assertRaisesRegex(ValueError, "backwards"):
+            verify(name, "expected")
+        doc["dist-tags"]["beta"] = version
+        doc["versions"][version] = {"dist": entry}
+        with self.assertRaisesRegex(ValueError, "digest"):
+            verify(name, "expected")
+        release["urlopen"] = lambda *args, **kw: io.BytesIO(b"altered bytes")
+        with self.assertRaisesRegex(ValueError, "Download mismatch"):
+            verify(name, "bad")
+
+    def test_dry_run_and_guards(self):
+        with patch.dict(release["os"].environ, {}, clear=True), patch("subprocess.run") as run:
+            with patch.object(sys, "argv", ["release.py"]):
+                release["main"]()
+            with patch.object(sys, "argv", ["release.py", "publish"]), self.assertRaises(ValueError):
+                release["main"]()
+            with patch.dict(release["os"].environ, {"GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": "v0.0.0-beta.0"}):
+                with self.assertRaises(ValueError):
+                    release["preflight"]()
+            run.assert_not_called()
+            release["bind"]()
+            self.assertEqual([call.args[0][3] for call in run.call_args_list], list(names))
+            for call in run.call_args_list:
+                self.assertTrue({"--allow-publish", "beta.yml", "npm-beta", release["REPO"]} <= set(call.args[0]))
+                self.assertEqual(call.kwargs["env"]["npm_config_registry"], release["REGISTRY"])
+
+    def test_release_event(self):
+        event = dict(created=True, deleted=False, forced=False, ref="refs/tags/" + release["TAG"])
+        self.assertTrue(release["release_event"](event))
+        for delta in [dict(created=False), dict(deleted=True), dict(forced=True),
+                      dict(ref="refs/heads/main"), dict(ref="refs/tags/v1.0.0")]:
+            self.assertFalse(release["release_event"](event | delta))
+
+    def test_resume_binding(self):
+        with patch("subprocess.run") as run:
+            release["bind"](names[-2:])
+            self.assertEqual([call.args[0][3] for call in run.call_args_list], list(names[-2:]))
+            with self.assertRaises(ValueError):
+                release["bind"](["unrelated"])
+            self.assertEqual(run.call_count, 2)
+
+    def test_bundle(self):
+        with ZipFile(release["SITE"]) as archive:
+            self.assertEqual(archive.read("version.txt").decode(), version)
+            self.assertEqual(len(archive.namelist()), 25)
+            for file in (release["ROOT"] / "skill").rglob("*.md"):
+                path = "skills/subqcl/" + str(file.relative_to(release["ROOT"] / "skill"))
+                self.assertEqual(archive.read(path), file.read_bytes())
+
+
+if __name__ == "__main__":
+    unittest.main()

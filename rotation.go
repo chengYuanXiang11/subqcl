@@ -83,6 +83,7 @@ func (a app) replaceCredential(prior snapshot, id int64, secret string) (result,
 		return nil, e
 	}
 	after, token := old, ""
+	credentialChanged := true
 	changes := []change{}
 	switch prior.Target {
 	case "workbuddy":
@@ -111,7 +112,15 @@ func (a app) replaceCredential(prior snapshot, id int64, secret string) (result,
 			if json.Unmarshal(fields["apiKey"], &prev) != nil || !safeKey.MatchString(prev) {
 				return nil, configConflict
 			}
-			if prev != secret {
+			var currentName string
+			_ = json.Unmarshal(fields["name"], &currentName)
+			label := modelLabel(prior.Model, a.keyName)
+			relabel := a.keyName != "" && currentName != label && currentName == prior.DisplayName
+			if relabel {
+				fields["name"], _ = json.Marshal(label)
+			}
+			credentialChanged = prev != secret
+			if credentialChanged || relabel {
 				fields["apiKey"], _ = json.Marshal(secret)
 				rows[i], _ = json.Marshal(fields)
 				after, e = formattedJSON(rows)
@@ -207,7 +216,7 @@ func (a app) replaceCredential(prior snapshot, id int64, secret string) (result,
 	default:
 		return nil, configUnsafe
 	}
-	out := result{"state": "configured", "operation": "credential_update", "target": prior.Target, "model": prior.Model, "file": path, "previous_key_id": prior.KeyID, "key_id": id}
+	out := result{"credential_changed": credentialChanged && !bytes.Equal(after, old), "state": "configured", "operation": "credential_update", "target": prior.Target, "model": prior.Model, "file": path, "previous_key_id": prior.KeyID, "key_id": id}
 	if bytes.Equal(after, old) {
 		if id != prior.KeyID {
 			return nil, configConflict

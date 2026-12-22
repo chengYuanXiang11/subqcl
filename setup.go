@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"errors"
 	"os"
@@ -21,10 +21,48 @@ import (
 //go:embed skill/SKILL.md
 var skillSource []byte
 
+//go:embed skill/references/*.md skill/clients/*.md
+var skillAssets embed.FS
+
+// A custom reference is never silently overwritten. Recover every managed
+// file along with the entry document and the client registration.
+func skillReferences(home, root string, readOnly bool) ([]change, error) {
+	var changes []change
+	for _, dir := range []string{"references", "clients"} {
+		entries, e := skillAssets.ReadDir("skill/" + dir)
+		if e != nil {
+			return nil, e
+		}
+		for _, entry := range entries {
+			path := filepath.Join(root, dir, entry.Name())
+			if e := checkSetupParent(home, path, !readOnly); e != nil {
+				return nil, e
+			}
+			data, e := skillAssets.ReadFile("skill/" + dir + "/" + entry.Name())
+			if e != nil {
+				return nil, e
+			}
+			b, st, e := readConfig(path)
+			if e != nil {
+				return nil, e
+			}
+			if bytes.Equal(data, b) {
+				continue
+			}
+			if st != nil {
+				return nil, configConflict
+			}
+			changes = append(changes, change{path, st, b, data})
+		}
+	}
+	return changes, nil
+}
+
 // Previous signed-off release contents. Local edits are never replaced.
 func knownSkill(b []byte) bool {
 	switch digest(b) {
-	case "6ea6d861d5ef378540fe935de75317f3d94a55f234b545096f5ae755cc1ff216",
+	case "36286690c667bed0faefafb202967ed2e64d470fd2ba348d0c2a8f4b704ceaa9",
+		"6ea6d861d5ef378540fe935de75317f3d94a55f234b545096f5ae755cc1ff216",
 		"28eb66eea3da312804ea3d0298c0b21fd6a054594d66c66e609684b687efc757",
 		"054bb010036be9ea792633749174a578d1136700c2079588c26f4edcb74bff75",
 		"18f8e571fafc05501d6c85b5dcb9f709da286324041ea8e67edd856b1c410e13":
@@ -148,9 +186,10 @@ func checkMCP(path string) (int, error) {
 	}
 	text, ok := reply.Content[0].(*mcp.TextContent)
 	var status struct {
-		Site string `json:"site"`
+		Site    string `json:"site"`
+		Version string `json:"version"`
 	}
-	if !ok || json.Unmarshal([]byte(text.Text), &status) != nil || status.Site != origin {
+	if !ok || json.Unmarshal([]byte(text.Text), &status) != nil || status.Site != origin || status.Version != version {
 		return 0, problem("mcp_read_failed")
 	}
 	return len(seen), nil
@@ -339,6 +378,20 @@ func (a app) setupClient(action, client string) (result, error) {
 		default:
 			changes = append(changes, change{paths.skill, info, b, skillSource})
 			out["skill"] = "saved"
+		}
+		if out["skill"] != "custom_preserved" {
+			refs, err := skillReferences(home, filepath.Dir(paths.skill), readOnly)
+			if err != nil {
+				return nil, err
+			}
+			if len(refs) > 0 {
+				if readOnly {
+					out["skill"] = "missing_or_old"
+				} else {
+					changes = append(refs, changes...)
+					out["skill"] = "saved"
+				}
+			}
 		}
 	}
 	if local {

@@ -1,0 +1,188 @@
+"""Beta release only. The default command never changes GitHub or npm."""
+import argparse
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import subprocess
+import tempfile
+import time
+from urllib.error import HTTPError
+from urllib.request import urlopen
+from zipfile import ZipFile, ZipInfo
+
+ROOT = Path(__file__).resolve().parent.parent
+REPO = "chengYuanXiang11/subqcl"
+REGISTRY = "https://registry.npmjs.org/"
+PACKAGES = ("subqcl-darwin-arm64", "subqcl-darwin-x64", "subqcl-linux-arm64",
+            "subqcl-linux-x64", "subqcl-win32-x64", "subqcl")
+MAIN = json.loads((ROOT / "npm/package.json").read_text())
+VERSION = MAIN["version"]
+TAG = "v" + VERSION
+CORE = VERSION.split("-")[0]
+NATIVE = ROOT / "release" / CORE
+SITE = ROOT / "release/subqcl-site.zip"
+
+
+def require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def beta(version):
+    require(re.fullmatch(r"\d+\.\d+\.\d+-beta\.\d+", version), "Expected X.Y.Z-beta.N")
+    return tuple(map(int, re.findall(r"\d+", version)))
+
+
+def preflight():
+    beta(VERSION)
+    require(MAIN["name"] == "subqcl" and MAIN["optionalDependencies"] ==
+            dict.fromkeys(PACKAGES[:-1], VERSION), "Unexpected packages")
+    require(MAIN["repository"]["url"] == "git+https://github.com/" + REPO + ".git", "Repository mismatch")
+    require(MAIN["publishConfig"] == {"tag": "beta", "access": "public", "registry": REGISTRY},
+            "Unexpected publish configuration")
+    require(f'const version = "{CORE}"' in (ROOT / "main.go").read_text(), "Native version mismatch")
+    for file in ("INSTALL.md", "INSTALL.en.md", "README.md", "npm/README.md"):
+        require("subqcl@" + VERSION in (ROOT / file).read_text(), "Version mismatch in " + file)
+    if os.getenv("GITHUB_REF_TYPE") == "tag":
+        require(os.getenv("GITHUB_REF_NAME") == TAG, "Tag does not match package version")
+
+
+def site_bundle():
+    files = {"docs/" + f: ROOT / f for f in ("INSTALL.md", "INSTALL.en.md")}
+    for file in (ROOT / "skill").rglob("*.md"):
+        files["skills/subqcl/" + file.relative_to(ROOT / "skill").as_posix()] = file
+    manifest = json.loads((NATIVE / "manifest.json").read_text())
+    require(manifest["version"] == CORE and len(manifest["files"]) == 5, "Native manifest mismatch")
+    for row in manifest["files"]:
+        file = row["file"]
+        require(Path(file).name == file and hashlib.sha256((NATIVE / file).read_bytes()).hexdigest()
+                == row["sha256"], "Invalid native archive")
+        files["downloads/subqcl/" + file] = NATIVE / file
+    for file in ("manifest.json", "SHA256SUMS"):
+        files["downloads/subqcl/" + file] = NATIVE / file
+    with ZipFile(SITE, "w") as archive:
+        archive.writestr(ZipInfo("version.txt"), VERSION)
+        for key, path in sorted(files.items()):
+            archive.writestr(ZipInfo(key), path.read_bytes())
+    print(SITE.name, hashlib.sha256(SITE.read_bytes()).hexdigest())
+
+
+def bind(names=PACKAGES):
+    # Explicit one-time interactive enrollment. Never revoke or replace another workflow.
+    env = dict(os.environ, npm_config_registry=REGISTRY)
+    require(set(names) <= set(PACKAGES) and len(set(names)) == len(names), "Invalid selection")
+    for name in names:
+        print("Configuring", name, flush=True)
+        subprocess.run(["npm", "trust", "github", name, "--repo", REPO, "--file", "beta.yml",
+                        "--env", "npm-beta", "--allow-publish", "--yes"], check=True, env=env)
+
+
+def read_registry(name):
+    with urlopen(REGISTRY + name, timeout=25) as response:
+        doc = json.load(response)
+    require(doc["name"] == name, "Unexpected registry response")
+    return doc
+
+
+def verify(name, expected):
+    doc = read_registry(name)
+    tags = doc["dist-tags"]
+    if "beta" in tags:
+        require(beta(tags["beta"]) <= beta(VERSION), "Refusing to move beta backwards: " + name)
+    if VERSION not in doc["versions"]:
+        require(tags.get("beta") != VERSION, "Inconsistent registry state")
+        return False
+    dist = doc["versions"][VERSION]["dist"]
+    require(dist["integrity"] == expected and tags.get("beta") == VERSION,
+            "Existing package has different digest or tag: " + name)
+    url = REGISTRY + name + "/-/" + name + "-" + VERSION + ".tgz"
+    require(dist["tarball"] == url, "Unexpected download URL")
+    with urlopen(url, timeout=35) as response:
+        digest = hashlib.sha512(response.read(12 << 20)).digest()
+    require("sha512-" + base64.b64encode(digest).decode() == expected, "Download mismatch: " + name)
+    return True
+
+
+def publish_one(path):
+    subprocess.run(["npm", "publish", str(path), "--access=public", "--tag=beta",
+                    "--ignore-scripts", "--registry=" + REGISTRY, "--fetch-retries=0"],
+                   cwd=ROOT / "npm", check=True, timeout=180)
+
+
+def publish(packages):
+    # Check all six before the first write. A network or permission error never means absent.
+    present = {name: verify(name, packages[name][2]) for name in PACKAGES}
+    for name in PACKAGES:
+        _, path, digest = packages[name]
+        if not present[name]:
+            try:
+                publish_one(path)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                print("Publish result unclear, checking registry without replay:", name)
+            for delay in (1, 3, 7, 15, 30):
+                time.sleep(delay)
+                try:
+                    if verify(name, digest):
+                        break
+                except HTTPError as exc:
+                    if exc.code != 404:
+                        raise
+            else:
+                raise RuntimeError("Unverified publication: " + name)
+        print("Verified", name, VERSION)
+
+
+def smoke():
+    # Never execute an install script or use a developer's local npm cache.
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {"HOME": tmp, "PATH": os.environ["PATH"], "npm_config_registry": REGISTRY,
+               "npm_config_cache": tmp + "/cache", "npm_config_ignore_scripts": "true",
+               "npm_config_userconfig": os.devnull, "npm_config_audit": "false"}
+        subprocess.run(["npm", "install", "--global", "--prefix", tmp, "--include=optional",
+                        "subqcl@beta"], check=True, cwd=tmp, env=env, timeout=180)
+        exe = Path(tmp) / "bin/subqcl"
+        for args, expected in [([exe, "--version"], VERSION),
+                               (["npx", "--yes", "subqcl@beta", "--version"], VERSION)]:
+            got = subprocess.check_output(args, cwd=tmp, env=env, text=True, timeout=90)
+            require(got.strip() == expected, "Wrong installed version")
+        status = subprocess.check_output([exe, "status"], cwd=tmp, env=env, text=True, timeout=30)
+        require(json.loads(status)["state"] == "not_authorized", "Unexpected session")
+
+
+def release_event(event):
+    return (event.get("ref") == "refs/tags/" + TAG and event.get("created") is True
+            and event.get("deleted") is False and event.get("forced") is False)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", nargs="?", default="plan", choices=["plan", "bind", "bundle", "publish"])
+    parser.add_argument("--only", nargs="+", choices=PACKAGES, help="Bind only these unconfigured packages")
+    options = parser.parse_args()
+    action = options.action
+    if options.only and action != "bind":
+        parser.error("--only is for bind")
+    preflight()
+    print(REPO, TAG, "beta.yml", "npm-beta", *PACKAGES, flush=True)
+    if action == "bind":
+        bind(options.only or PACKAGES)
+    elif action == "bundle":
+        site_bundle()
+    elif action == "publish":
+        require(os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("GITHUB_REPOSITORY") == REPO
+                and os.getenv("GITHUB_EVENT_NAME") == "push" and os.getenv("GITHUB_REF") == "refs/tags/" + TAG
+                and os.getenv("ACTIONS_ID_TOKEN_REQUEST_URL") and os.getenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN"),
+                "Requires a GitHub tag push and OIDC")
+        require(release_event(json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())),
+                "Only a newly created version tag may publish")
+        packages = runpy.run_path(str(ROOT / "npm/check-release.py"))["inspect_packages"]()
+        publish(packages)
+        smoke()
+
+
+if __name__ == "__main__":
+    main()

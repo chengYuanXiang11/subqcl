@@ -159,7 +159,23 @@ func sameJSON(a, b any) bool {
 	return err == nil && err2 == nil && bytes.Equal(x, y)
 }
 
-func workBuddySettings(old []byte, site, model, secret string, tools *bool) ([]byte, error) {
+var credentialLabel = regexp.MustCompile("(?i)(^|[^a-z0-9])sk-|sk-[a-z0-9_-]{20,}")
+
+func safeLabel(name string) string {
+	if credentialLabel.MatchString(name) {
+		return ""
+	}
+	return strings.Join(strings.Fields(name), " ")
+}
+
+func modelLabel(model, name string) string {
+	name = safeLabel(name)
+	if name == "" {
+		return model
+	}
+	return model + " · " + name
+}
+func workBuddySettings(old []byte, site, model, secret string, tools *bool, keyName string) ([]byte, error) {
 	rows := []json.RawMessage{}
 	if old != nil && (!utf8.Valid(old) || json.Unmarshal(old, &rows) != nil || rows == nil) {
 		return nil, configUnsafe
@@ -203,7 +219,7 @@ func workBuddySettings(old []byte, site, model, secret string, tools *bool) ([]b
 	if matched {
 		return old, nil
 	}
-	entry := result{"id": model, "name": "TOK · " + model, "vendor": "Custom", "url": site + "/v1/chat/completions", "apiKey": secret, "useCustomProtocol": false}
+	entry := result{"id": model, "name": modelLabel(model, keyName), "vendor": "Custom", "url": site + "/v1/chat/completions", "apiKey": secret, "useCustomProtocol": false}
 	if tools != nil {
 		entry["supportsToolCall"] = *tools
 	}

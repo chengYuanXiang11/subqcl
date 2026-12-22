@@ -19,20 +19,22 @@ import (
 	"time"
 )
 
-const version = "0.6.0"
+const version = "0.7.0"
 
 // Fixed for each release. Never take a credential destination from a project,
 // an environment variable or the server's token response.
 var origin = "https://subaihubda.koudingvip.com"
 
 type app struct {
-	boundGroup    int64
-	selectedToken string
-	switchLookup  func() string
-	ctx           context.Context
-	site, dir     string
-	client        *http.Client
-	loginProgress io.Writer // CLI only. Never write progress to MCP stdio.
+	keyName        string
+	expectedDevice string
+	boundGroup     int64
+	selectedToken  string
+	switchLookup   func() string
+	ctx            context.Context
+	site, dir      string
+	client         *http.Client
+	loginProgress  io.Writer // CLI only. Never write progress to MCP stdio.
 }
 type problem string
 
@@ -116,7 +118,7 @@ func (a app) send(req *http.Request, out any) error {
 		}
 		if json.Unmarshal(raw, &fail) == nil {
 			switch fail.Error {
-			case "configuration_expired", "configuration_changed", "probe_budget_exceeded", "gateway_timeout", "gateway_invalid_request", "protocol_mismatch", "model_unavailable", "protocol_unverified", "capabilities_unavailable", "configuration_busy", "key_disabled", "key_expired", "key_quota_exhausted", "key_rejected", "ip_restricted", "insufficient_balance", "subscription_expired", "group_unavailable", "gateway_forbidden", "gateway_unavailable", "invalid_model_list", "pricing_unavailable", "key_export_required", "operation_failed", "invalid_request", "admin_required", "target_unavailable", "unknown_action", "authorization_pending", "slow_down", "access_denied", "expired_token", "access_expired", "insufficient_scope", invalid, "verification_unavailable":
+			case "key_module_required", "operation_limit", "test_not_available", "configuration_changed", "probe_budget_exceeded", "gateway_timeout", "gateway_invalid_request", "protocol_mismatch", "model_unavailable", "protocol_unverified", "capabilities_unavailable", "key_disabled", "key_expired", "key_quota_exhausted", "key_rejected", "ip_restricted", "insufficient_balance", "subscription_expired", "group_unavailable", "gateway_forbidden", "gateway_unavailable", "invalid_model_list", "pricing_unavailable", "operation_failed", "invalid_request", "admin_required", "target_unavailable", "unknown_action", "authorization_pending", "slow_down", "access_denied", "expired_token", "access_expired", "insufficient_scope", invalid, "verification_unavailable":
 				return fail.Error
 			}
 		}
@@ -194,7 +196,7 @@ func (a app) exchange(s *session) error {
 	*s = next
 	return nil
 }
-func (a app) wait(s *session) error {
+func (a app) wait(s *session, unlock *func()) error {
 	for {
 		if s.Next >= s.Expires {
 			return problem("expired_token")
@@ -203,11 +205,31 @@ func (a app) wait(s *session) error {
 		if ctx == nil {
 			ctx = context.Background()
 		}
+		(*unlock)()
+		*unlock = nil
 		select {
 		case <-ctx.Done():
 			return problem("cancelled")
 		case <-time.After(time.Until(time.Unix(s.Next, 0))):
 		}
+		lock, e := lockDir(a.dir)
+		if e != nil {
+			return e
+		}
+		current, e := a.load()
+		if e != nil || current.Device != s.Device || current.Site != a.site {
+			lock()
+			if e != nil {
+				return e
+			}
+			return problem("pairing_changed")
+		}
+		*unlock = lock
+		if current.Next > s.Next {
+			*s = current
+			continue
+		}
+		*s = current
 		if time.Now().Unix() >= s.Expires {
 			return problem("expired_token")
 		}
@@ -227,28 +249,28 @@ func (a app) wait(s *session) error {
 }
 func (a app) query(action string, s session) (result, error) {
 	var data struct {
-		Finance        bool            `json:"finance"`
-		ManageKeys     bool            `json:"manage_keys"`
-		PaidChat       bool            `json:"paid_chat"`
-		Available      string          `json:"available"`
-		Cash           string          `json:"cash_balance"`
-		Limit          string          `json:"credit_limit"`
-		Used           string          `json:"credit_used"`
-		Remaining      string          `json:"credit_remaining"`
-		Frozen         string          `json:"frozen_balance"`
-		Arrears        string          `json:"arrears"`
-		TotalRecharged *float64        `json:"total_recharged"`
-		Assistant      bool            `json:"assistant"`
-		KeyExport      bool            `json:"key_export"`
-		StateName      string          `json:"state"`
-		ID             json.RawMessage `json:"id"`
-		Expires        int64           `json:"expires_at"`
-		Balance        json.RawMessage `json:"balance"`
-		Usage          bool            `json:"usage"`
-		Requests       *int64          `json:"requests"`
-		Tokens         *int64          `json:"tokens"`
-		Actual         *float64        `json:"actual_cost"`
-		Currency       string          `json:"currency"`
+		Finance        bool     `json:"finance"`
+		KeyModule      bool     `json:"key_module"`
+		PaidChat       bool     `json:"paid_chat"`
+		Available      string   `json:"available"`
+		Cash           string   `json:"cash_balance"`
+		Limit          string   `json:"credit_limit"`
+		Used           string   `json:"credit_used"`
+		Remaining      string   `json:"credit_remaining"`
+		Frozen         string   `json:"frozen_balance"`
+		Arrears        string   `json:"arrears"`
+		TotalRecharged *float64 `json:"total_recharged"`
+		Assistant      bool     `json:"assistant"`
+
+		StateName string          `json:"state"`
+		ID        json.RawMessage `json:"id"`
+		Expires   int64           `json:"expires_at"`
+		Balance   json.RawMessage `json:"balance"`
+		Usage     bool            `json:"usage"`
+		Requests  *int64          `json:"requests"`
+		Tokens    *int64          `json:"tokens"`
+		Actual    *float64        `json:"actual_cost"`
+		Currency  string          `json:"currency"`
 	}
 	renew := s.Until <= time.Now().Unix()+15
 	if renew {
@@ -315,15 +337,13 @@ func (a app) query(action string, s session) (result, error) {
 			if data.Finance && balance {
 				scope = append(scope, "finance")
 			}
-			if data.ManageKeys {
-				scope = append(scope, "manage_keys")
+			if data.KeyModule {
+				scope = append(scope, "key_module")
 			}
 			if data.PaidChat {
 				scope = append(scope, "paid_chat")
 			}
-			if data.KeyExport {
-				scope = append(scope, "key_export")
-			}
+
 		}
 		return result{"state": "authorized", "device": id[:8], "scope": scope, "expires_at": data.Expires}, nil
 	}
@@ -349,28 +369,17 @@ func (a app) run(args []string) (out result, err error) {
 	}
 	if len(args) > 0 && (args[0] == "backup" || args[0] == "rollback" || args[0] == "gateway") {
 		if len(args) == 2 && args[1] == "--help" {
-			return result{"usage": []string{"gateway status", "gateway wait <request_id>", "gateway rotate '<json>' [--wait]", "gateway diagnose <target> [backup_id]", "gateway probe <target> [backup_id] [--wait]", "gateway connect '<json>' [--wait]", "gateway verify ['<json>']", "gateway disconnect --target <client>", "gateway remember <target> direct|ccswitch|manual|clear", "gateway check '<json>'", "backup list", "rollback [--target client | --id backup_id]"}}, nil
+			return result{"usage": []string{"gateway status", "gateway rotate '<json>' [--wait]", "gateway diagnose <target> [backup_id]", "gateway probe <target> [backup_id] [--wait]", "gateway connect '<json>' [--wait]", "gateway verify ['<json>']", "gateway disconnect --target <client>", "gateway remember <target> direct|ccswitch|manual|clear", "gateway check '<json>'", "backup list", "rollback [--target client | --id backup_id]"}}, nil
 		}
 		if args[0] == "gateway" {
 			if len(args) >= 4 && args[len(args)-1] == "--wait" && (args[1] == "connect" || args[1] == "rotate" || args[1] == "probe") {
 				if a.loginProgress == nil || len(args) > 5 {
 					return nil, bad
 				}
-				r, e := a.run(args[:len(args)-1])
-				if e != nil || r["state"] != "confirmation_required" {
-					return r, e
-				}
-				id, ok := r["request_id"].(string)
-				if !ok || json.NewEncoder(a.loginProgress).Encode(r) != nil {
-					return nil, problem("handoff_failed")
-				}
-				return a.waitApproval(id)
+				return a.runWithModuleWait(args[:len(args)-1])
 			}
 			if len(args) == 3 && args[1] == "rotate" {
 				return a.run([]string{"gateway_rotate", args[2]})
-			}
-			if len(args) == 3 && args[1] == "wait" {
-				return a.waitApproval(args[2])
 			}
 			if (len(args) == 3 || len(args) == 4) && (args[1] == "diagnose" || args[1] == "probe") {
 				in := result{"target": args[2]}
@@ -431,7 +440,7 @@ func (a app) run(args []string) (out result, err error) {
 					"--resume": "Wait once for the existing request after delivering the instructions. Never request a callback URL or a code.",
 				}}, nil
 		}
-		spec, ok := lookupCommand(args[0])
+		spec, ok := commands[args[0]]
 		if !ok {
 			return nil, bad
 		}
@@ -467,7 +476,7 @@ func (a app) run(args []string) (out result, err error) {
 	if action == "gateway_status" && (len(args) == 1 || len(args) == 2 && args[1] == "{}") {
 		return a.offline(args)
 	}
-	spec, known := lookupCommand(action)
+	spec, known := commands[action]
 	if !known || action == "login_start" || action == "login_resume" {
 		if action != "login" {
 			return nil, bad
@@ -517,13 +526,17 @@ func (a app) run(args []string) (out result, err error) {
 	if e != nil {
 		return nil, e
 	}
-	defer unlock()
+	defer func() {
+		if unlock != nil {
+			unlock()
+		}
+	}()
 	s, e := a.load()
 	if e != nil {
 		return nil, e
 	}
 	defer func() {
-		if err == invalid || err == problem("expired_token") || err == problem("access_denied") {
+		if unlock != nil && (err == problem("expired_token") || err == problem("access_denied") || err == invalid && (s.Device != "" || action == "status" || action == "login")) {
 			if e := os.Remove(a.path()); e != nil && !errors.Is(e, os.ErrNotExist) {
 				err = storage
 			}
@@ -583,15 +596,23 @@ func (a app) run(args []string) (out result, err error) {
 				return nil, problem("handoff_failed")
 			}
 		}
-		if e = a.wait(&s); e != nil {
+		if e = a.wait(&s, &unlock); e != nil {
 			return nil, e
 		}
 	}
 	if action == "login" {
 		action = "status"
 	}
+	if a.expectedDevice != "" && !strings.HasPrefix(s.Access, a.expectedDevice+".") {
+		return nil, problem("device_changed")
+	}
 	if known && spec.extra {
-		return a.execute(action, input, &s)
+		data, err := a.execute(action, input, &s)
+		if err == problem("key_module_required") {
+			device, _, _ := strings.Cut(s.Access, ".")
+			return result{"state": "module_required", "module": "key_module", "device": device, "url": a.site + "/profile/devices#keys-" + device, "hint": "请本人在此设备开启 API 密钥管理。授权有效期内跨模型复用，无需重新登录。开启后继续原任务。"}, nil
+		}
+		return data, err
 	}
 	return a.query(action, s)
 }

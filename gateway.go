@@ -155,13 +155,13 @@ func (a app) gatewayStatus() (result, error) {
 			assistants = append(assistants, result{"target": s.Target, "backup_id": s.ID, "files_match": matches})
 			continue
 		}
-		rows = append(rows, result{"file": s.ConfigPath, "group_id": s.GroupID, "key_id": s.KeyID, "target": s.Target, "model": s.Model, "site": s.Site, "state": s.State, "files_match": matches, "entry_matches": matches || a.entryMatches(s), "backup_id": s.ID, "restore_file": s.Launcher})
+		rows = append(rows, result{"file": s.ConfigPath, "display_name": s.DisplayName, "group_id": s.GroupID, "key_id": s.KeyID, "target": s.Target, "model": s.Model, "site": s.Site, "state": s.State, "files_match": matches, "entry_matches": matches || a.entryMatches(s), "backup_id": s.ID, "restore_file": s.Launcher})
 	}
 	prefs, e := a.preferences()
 	if e != nil {
 		return nil, e
 	}
-	out := result{"preferences": prefs, "site": a.site, "direct": rows, "assistant_installations": assistants, "runtime_verified": false}
+	out := result{"version": version, "preferences": prefs, "site": a.site, "direct": rows, "assistant_installations": assistants, "runtime_verified": false}
 	a.reportSwitch(out)
 	return out, nil
 }
@@ -243,7 +243,8 @@ func (a app) gatewayCheck(in result, s *session) (result, error) {
 	out["model"] = model
 	out["model_check"] = verification
 	if cap.Group > 0 {
-		out["key_name"] = cap.KeyName
+		out["display_name"] = modelLabel(model, cap.KeyName)
+		out["key_name"] = safeLabel(cap.KeyName)
 		out["group_name"] = cap.GroupName
 		out["group_id"] = cap.Group
 		out["supports_tools"] = cap.Tools
@@ -309,7 +310,7 @@ func (a app) directPreview(id int64, target, model string, out result, tools *bo
 	if st != nil {
 		switch target {
 		case "workbuddy":
-			if _, e := workBuddySettings(old, a.site, model, "", tools); e != nil {
+			if _, e := workBuddySettings(old, a.site, model, "", tools, ""); e != nil {
 				return e
 			}
 		case "claude", "opencode":

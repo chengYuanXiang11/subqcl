@@ -142,3 +142,70 @@ func TestLoginWaitingErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestStatusAvailableDuringPairWait(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a := app{site: origin, dir: filepath.Join(t.TempDir(), "state"), ctx: ctx}
+	if _, err := a.run([]string{"status"}); err != nil {
+		t.Fatal(err)
+	}
+	s := session{Device: testToken("d"), Code: "ABCD-EFGH-2345", URI: origin + "/devices", Interval: 3, Next: time.Now().Unix() + 25, Expires: time.Now().Unix() + 90}
+	if err := a.save(s); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, e := a.run([]string{"login", "--resume"}); done <- e }()
+	time.Sleep(80 * time.Millisecond)
+	got, e := a.run([]string{"status"})
+	cancel()
+	if err := <-done; err != problem("cancelled") {
+		t.Fatal(err)
+	}
+	if e != nil || got["state"] != "authorization_pending" {
+		t.Fatal("pair wait blocks status", e)
+	}
+}
+
+func TestWaitForKeyModuleResumesOriginalDevice(t *testing.T) {
+	a, _ := targetFixture(t, "workbuddy", "[]")
+	var attempts atomic.Int32
+	id := strings.Repeat("a", 32)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/device/status":
+			fmt.Fprintf(w, `{"state":"active","id":"%s","expires_at":4102445800,"assistant":true,"key_module":true,"balance":true}`, id)
+		case "/api/v1/device/actions/key_create":
+			if attempts.Add(1) == 1 {
+				w.WriteHeader(403)
+				fmt.Fprint(w, `{"error":"key_module_required"}`)
+				return
+			}
+			fmt.Fprint(w, `{"id":11}`)
+		default:
+			t.Errorf("unexpected route %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	a.site = server.URL
+	a.client = server.Client()
+	s := session{Access: testToken("a"), Refresh: testToken("r"), Until: 4102444800, Expires: 4102445800}
+	if err := a.save(s); err != nil {
+		t.Fatal(err)
+	}
+	var progress bytes.Buffer
+	a.loginProgress = &progress
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	a.ctx = ctx
+	args := []string{"key_create", `{"name":"new","group_id":7}`}
+	out, err := a.runWithModuleWait(args)
+	if err != nil || out["id"] == nil || attempts.Load() != 2 || !strings.Contains(progress.String(), "/profile/devices#keys-"+id) || strings.Contains(progress.String(), s.Access) {
+		t.Fatal("module handoff", err)
+	}
+	a.expectedDevice = id[:8] + strings.Repeat("c", 24)
+	if _, err := a.run(args); err != problem("device_changed") || attempts.Load() != 2 {
+		t.Fatal("wrong device resumed", err)
+	}
+}

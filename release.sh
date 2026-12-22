@@ -10,6 +10,9 @@ trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/skill"
 cp README.md "$stage"
 cp skill/SKILL.md "$stage/skill"
+cp -R skill/references skill/clients "$stage/skill/"
+chmod 755 "$stage/skill" "$stage/skill/references" "$stage/skill/clients"
+chmod 644 "$stage"/skill/*/*.md
 python3 -I -B npm/prepare-release.py --notices > "$stage/THIRD_PARTY_NOTICES.txt"
 chmod 644 "$stage/README.md" "$stage/skill/SKILL.md" "$stage/THIRD_PARTY_NOTICES.txt"
 for target in darwin-arm64 darwin-amd64 linux-arm64 linux-amd64 windows-amd64; do
@@ -20,9 +23,10 @@ for target in darwin-arm64 darwin-amd64 linux-arm64 linux-amd64 windows-amd64; d
  CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -buildvcs=false -trimpath -ldflags='-s -w' -o "$stage/$name" .
  if [ "$os" = windows ]; then
   dest="$PWD/$out/subqcl-$target.zip"
-  (cd "$stage" && zip -q -X "$dest" "$name" README.md skill/SKILL.md THIRD_PARTY_NOTICES.txt)
+  (cd "$stage" && zip -q -X -FS "$dest" "$name" README.md skill/SKILL.md skill/clients/*.md skill/references/*.md THIRD_PARTY_NOTICES.txt)
  else
-  COPYFILE_DISABLE=1 tar -czf "$out/subqcl-$target.tar.gz" -C "$stage" "$name" README.md skill/SKILL.md THIRD_PARTY_NOTICES.txt
+  dest="$PWD/$out/subqcl-$target.tar.gz"
+  (cd "$stage" && COPYFILE_DISABLE=1 tar -czf "$dest" "$name" README.md skill/SKILL.md skill/clients/*.md skill/references/*.md THIRD_PARTY_NOTICES.txt)
  fi
 done
 cd "$out"

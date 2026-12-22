@@ -80,12 +80,18 @@ def build(stage):
         if hashlib.sha256(archive.read_bytes()).hexdigest() != checks[filename]:
             raise ValueError("Native archive checksum mismatch: " + target)
         exe = "subqcl.exe" if win else "subqcl"
-        if win:
-            with zipfile.ZipFile(archive) as z:
-                data = z.read(exe)
-        else:
-            with tarfile.open(archive, "r:gz") as z:
-                data = z.extractfile(exe).read()
+        docs = ["README.md", "skill/SKILL.md"]
+        docs.extend(str(f.relative_to(ROOT.parent)) for folder in ("clients", "references")
+                    for f in (ROOT.parent/"skill"/folder).glob("*.md"))
+        with (zipfile.ZipFile(archive) if win else tarfile.open(archive, "r:gz")) as z:
+            entries = z.namelist() if win else z.getnames()
+            if sorted(entries) != sorted([exe, "THIRD_PARTY_NOTICES.txt", *docs]):
+                raise ValueError("Unexpected native archive contents: " + target)
+            for file in docs:
+                content = z.read(file) if win else z.extractfile(file).read()
+                if content != (ROOT.parent/file).read_bytes():
+                    raise ValueError("Stale native documentation: " + file)
+            data = z.read(exe) if win else z.extractfile(exe).read()
         pins[key] = hashlib.sha256(data).hexdigest()
         folder = stage/key
         folder.mkdir()
@@ -111,6 +117,12 @@ def build(stage):
     (launcher/"skill").mkdir()
     shutil.copyfile(ROOT.parent/"skill/SKILL.md", launcher/"skill/SKILL.md")
     (launcher/"skill/SKILL.md").chmod(0o644)
+    for folder in ("references","clients"):
+        (launcher/"skill"/folder).mkdir()
+        for src in (ROOT.parent/"skill"/folder).glob("*.md"):
+            target=launcher/"skill"/folder/src.name
+            shutil.copyfile(src,target)
+            target.chmod(0o644)
     write_json(launcher/"bin/native-integrity.json",pins)
     packages["subqcl"] = pack(launcher,dest,env)
     write_json(dest/"manifest.json",packages)

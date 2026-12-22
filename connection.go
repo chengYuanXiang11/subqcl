@@ -4,96 +4,43 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"slices"
 	"time"
 )
 
-type approval struct {
-	Previous  int64   `json:"previous_key_id"`
-	Binding   string  `json:"binding"`
-	GroupName string  `json:"group_name"`
-	Group     int64   `json:"group_id"`
-	ID        int64   `json:"key_id"`
-	Name      string  `json:"name"`
-	RequestID string  `json:"request_id"`
-	Purpose   string  `json:"purpose"`
-	Target    string  `json:"target"`
-	Model     string  `json:"model"`
-	State     string  `json:"state"`
-	Until     int64   `json:"until"`
-	Estimate  float64 `json:"estimated_usd"`
-}
-
-func (a app) pendingApproval(r approval) result {
-	label := "打开 TOK 授权页面"
-	hint := "请在网页核对设备和模型，点击「允许一次」。展示链接后立即运行 wait_command，网页确认后自动继续。聊天回复不能授权。"
-	if r.Purpose == "rotate" {
-		label = "打开 TOK 密钥更新授权页"
+// Wait only on explicit interactive --wait. Each check releases the file
+// lock. A different device can never inherit a pending local command.
+func (a app) runWithModuleWait(args []string) (result, error) {
+	out, err := a.run(args)
+	if err != nil || out["state"] != "module_required" {
+		return out, err
 	}
-	if r.Purpose == "probe" {
-		label = "确认一次付费连通性测试"
-		hint = "本次只申请一次付费测试，不开放长期权限。展示链接和预估费用后运行 wait_command 等待，禁止重复测试。"
+	id, _ := out["device"].(string)
+	if !idPattern.MatchString(id) || json.NewEncoder(a.loginProgress).Encode(out) != nil {
+		return nil, problem("handoff_failed")
 	}
-	return result{"state": "confirmation_required", "request_id": r.RequestID, "purpose": r.Purpose, "previous_key_id": r.Previous, "key_id": r.ID, "name": r.Name, "key_name": r.Name, "group_id": r.Group, "group_name": r.GroupName, "model": r.Model, "target": r.Target, "expires_at": r.Until, "url": a.site + "/profile/devices#" + r.RequestID, "link_label": label, "wait_command": "subqcl gateway wait " + r.RequestID, "estimated_usd": r.Estimate, "hint": hint}
-}
-
-// Each poll acquires and releases its own session lock. A user can revoke
-// or cancel during the wait, and a stale link can never open another request.
-func (a app) waitApproval(id string) (result, error) {
-	if !idPattern.MatchString(id) {
-		return nil, problem("invalid_arguments")
-	}
+	a.expectedDevice = id
 	ctx := a.ctx
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	a.ctx = ctx
 	for {
-		data, err := a.run([]string{"approval_status", `{"request_id":"` + id + `"}`})
-		if err != nil {
-			return nil, err
-		}
-		until := time.Unix(data["expires_at"].(int64), 0)
-		if !time.Now().Before(until) {
-			return nil, problem("configuration_expired")
-		}
-		switch data["state"] {
-		case "denied":
-			return nil, problem("configuration_denied")
-		case "approved":
-			if data["target"] == "project" && data["purpose"] != "rotate" {
-				dir, e := projectDir()
-				if e != nil || data["binding"] != digest([]byte(dir)) {
-					return nil, problem("configuration_changed")
-				}
-			}
-			cmd := "key_configure"
-			in := result{"request_id": id, "target": data["target"]}
-			if data["purpose"] == "rotate" {
-				cmd = "gateway_rotate"
-				in["key_id"] = data["key_id"]
-				in["backup_id"] = data["binding"]
-			} else if data["purpose"] == "probe" {
-				cmd = "gateway_probe"
-				backup, _ := data["binding"].(string)
-				if !idPattern.MatchString(backup) {
-					return nil, protocol
-				}
-				in["backup_id"] = backup
-			} else {
-				in["key_id"] = data["key_id"]
-				if data["model"] != "" {
-					in["model"] = data["model"]
-				}
-			}
-			b, _ := json.Marshal(in)
-			return a.run([]string{cmd, string(b)})
-		}
 		select {
 		case <-ctx.Done():
-			return nil, problem("wait_interrupted")
-		case <-time.After(min(3*time.Second, time.Until(until))):
+			return nil, problem("module_wait_ended")
+		case <-time.After(3 * time.Second):
+		}
+		status, e := a.run([]string{"status"})
+		if e != nil {
+			return nil, e
+		}
+		if status["state"] != "authorized" || status["device"] != id[:8] {
+			return nil, problem("device_changed")
+		}
+		if slices.Contains(status["scope"].([]string), "key_module") {
+			return a.run(args)
 		}
 	}
 }
@@ -103,7 +50,7 @@ func (a app) waitApproval(id string) (result, error) {
 func (a app) connectionFromSnapshot(op string, in result, s *session) (result, error) {
 	target, _ := in["target"].(string)
 	backup, _ := in["backup_id"].(string)
-	request, _ := in["request_id"].(string)
+	request, _ := in["operation_id"].(string)
 	if agentProtocols[target] == "" || !directClient(target) || backup != "" && !idPattern.MatchString(backup) || request != "" && !idPattern.MatchString(request) {
 		return nil, problem("invalid_arguments")
 	}
@@ -171,7 +118,7 @@ func (a app) connectionFromSnapshot(op string, in result, s *session) (result, e
 	}
 	action := "connection_check"
 	if op == "gateway_probe" {
-		action = "probe_once"
+		action = "probe_module"
 	}
 	out, e := a.connection(action, target, keyID, model, digest([]byte(key)), selected.GroupID, request, selected.ID, s)
 	if e != nil {
@@ -233,20 +180,20 @@ func (a app) configuredKey(path, target, model string, id int64) (string, error)
 }
 
 type connectionReply struct {
-	Stream    bool      `json:"stream"`
-	Duration  int64     `json:"duration_ms"`
-	KeyName   string    `json:"key_name"`
-	GroupName string    `json:"group_name"`
-	Request   *approval `json:"request"`
-	ID        int64     `json:"key_id"`
-	Target    string    `json:"target"`
-	Model     string    `json:"model"`
-	State     string    `json:"state"`
-	Error     string    `json:"error"`
-	History   string    `json:"history"`
-	Group     int64     `json:"group_id"`
-	Verified  bool      `json:"billable_call_verified"`
-	Tools     *bool     `json:"supports_tools"`
+	Stream    bool    `json:"stream"`
+	Duration  int64   `json:"duration_ms"`
+	KeyName   string  `json:"key_name"`
+	GroupName string  `json:"group_name"`
+	Estimate  float64 `json:"estimated_usd"`
+	ID        int64   `json:"key_id"`
+	Target    string  `json:"target"`
+	Model     string  `json:"model"`
+	State     string  `json:"state"`
+	Error     string  `json:"error"`
+	History   string  `json:"history"`
+	Group     int64   `json:"group_id"`
+	Verified  bool    `json:"billable_call_verified"`
+	Tools     *bool   `json:"supports_tools"`
 	Events    []struct {
 		Time     time.Time `json:"time"`
 		Outcome  string    `json:"outcome"`
@@ -260,7 +207,7 @@ type connectionReply struct {
 
 func (a app) connection(op, target string, id int64, model, proof string, group int64, request, binding string, s *session) (result, error) {
 	in := result{"key_id": id, "target": target, "model": model, "credential_digest": proof, "group_id": group}
-	if op == "probe_once" {
+	if op == "probe_module" {
 		in["binding"] = binding
 	}
 	if request != "" {
@@ -270,27 +217,16 @@ func (a app) connection(op, target string, id int64, model, proof string, group 
 	if err := a.call(op, in, s, &r); err != nil {
 		return nil, err
 	}
-	if q := r.Request; q != nil {
-		if op != "probe_once" || q.Binding != binding || q.Purpose != "probe" || q.ID != id || q.Target != target || q.Model != model || !idPattern.MatchString(q.RequestID) || request != "" && request != q.RequestID {
-			return nil, protocol
-		}
-		if q.State == "denied" {
-			return nil, problem("configuration_denied")
-		}
-		if q.State != "pending" {
-			return nil, protocol
-		}
-		return a.pendingApproval(*q), nil
-	}
 	if r.ID != id || r.Model != model || r.Target != target || r.Group > 0 && group > 0 && r.Group != group {
 		return nil, protocol
 	}
 	out := result{"target": target, "key_id": id, "model": model, "state": r.State, "runtime_verified": false, "billable_call_verified": false, "protocol": agentProtocols[target]}
-	if op == "probe_once" {
-		if request == "" || r.State != "probe_succeeded" && r.State != "probe_inconclusive" || r.Verified != (r.State == "probe_succeeded") {
+	if op == "probe_module" {
+		if r.State != "probe_succeeded" && r.State != "probe_inconclusive" || r.Verified != (r.State == "probe_succeeded") {
 			return nil, protocol
 		}
 		out["billable_call_verified"] = r.Verified
+		out["estimated_usd"] = r.Estimate
 		out["retry"] = false
 		out["stream"] = r.Stream
 		out["duration_ms"] = r.Duration
@@ -298,7 +234,8 @@ func (a app) connection(op, target string, id int64, model, proof string, group 
 		if r.State != "gateway_visible" && r.State != "check_failed" || r.Verified {
 			return nil, protocol
 		}
-		out["key_name"] = r.KeyName
+		out["display_name"] = modelLabel(model, r.KeyName)
+		out["key_name"] = safeLabel(r.KeyName)
 		out["group_id"] = r.Group
 		out["group_name"] = r.GroupName
 		out["history"] = r.History
@@ -306,6 +243,20 @@ func (a app) connection(op, target string, id int64, model, proof string, group 
 		out["window_minutes"] = 15
 		out["supports_tools"] = r.Tools
 		out["hint"] = "仅限这把密钥和该模型的近期记录，不能证明当前客户端已加载。没有记录不等于未发生请求或费用。卡住时先停止当前轮次，再用新会话排查。"
+	}
+	if r.History == "recent_matches" && len(r.Events) > 0 {
+		out["last_outcome"] = r.Events[0].Outcome
+		failures := 0
+		for _, v := range r.Events {
+			if v.Status != 502 || v.Phase != "upstream" {
+				break
+			}
+			failures++
+		}
+		if failures > 0 {
+			out["consecutive_upstream_502"] = failures
+			out["hint"] = "网关记录显示上游返回 502。模型可见不代表可用。保留当前密钥，核对事件时间和上游日志，不自动重试、换钥或重新授权。"
+		}
 	}
 	if r.Error != "" {
 		out["error"] = r.Error

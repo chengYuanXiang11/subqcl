@@ -177,7 +177,7 @@ func TestGatewayPaths(t *testing.T) {
 	}
 	_, err := a.run([]string{"gateway", "connect", `{"target":"workbuddy","mode":"direct","key_id":55,"model":"demo"}`})
 	if err != configUnsafe {
-		t.Fatal("malformed target must stop before configure_once", err)
+		t.Fatal("malformed target must stop before configure_module", err)
 	}
 }
 

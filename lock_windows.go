@@ -28,11 +28,6 @@ func lockDir(dir string) (func(), error) {
 	return func() { f.Close() }, nil
 }
 
-func interactiveTerminal(f *os.File) bool {
-	var mode uint32
-	return windows.GetConsoleMode(windows.Handle(f.Fd()), &mode) == nil
-}
-
 func trustedConfigPath(info os.FileInfo) bool { return private(info) }
 
 // Use the system executable with a PowerShell literal, never a PATH lookup.
