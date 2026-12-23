@@ -69,8 +69,24 @@ func (a app) reportSwitch(out result) {
 		out["ccswitch_install_url"] = "https://github.com/farion1231/cc-switch/releases"
 		out["ccswitch_hint"] = "无法确认 CC Switch 协议归属。请先核实安装及注册，或改选直连或手动说明。"
 	}
-	if state == "missing" {
-		out["ccswitch_hint"] = "系统未注册 CC Switch 导入协议。请先安装或打开 CC Switch 完成注册，再继续。"
+	switch state {
+	case "missing":
+		out["ccswitch_hint"] = "未找到可用的 CC Switch，请安装或打开一次后重试。"
+		if profile {
+			out["ccswitch_hint"] = "发现旧配置，但无法唤起 CC Switch。请检查应用安装位置，恢复或重新安装后打开一次。"
+		}
+	case "in_trash":
+		out["ccswitch_hint"] = "CC Switch 位于废纸篓，请恢复至应用程序目录后打开一次，再重新检查。"
+	case "unregistered":
+		out["ccswitch_hint"] = "已找到应用，导入协议未注册。请先打开 CC Switch 后重新检查。"
+	case "other":
+		out["ccswitch_hint"] = "导入协议当前指向其他应用。请修复 CC Switch 的关联后再导入。"
+	case "registered":
+		out["ccswitch_hint"] = "已检测到导入入口。导入后请在供应商列表确认，保留原默认项。"
+	}
+	out["next_action"] = "check_installation"
+	if state == "registered" {
+		out["next_action"] = "preview_import"
 	}
 }
 func (a app) offline(args []string) (result, error) {
@@ -201,7 +217,7 @@ func (a app) gatewayCheck(in result, s *session) (result, error) {
 	if (mode == "" || mode == "ccswitch") && slices.Contains(methods, "ccswitch") && out["ccswitch_handler"] != "registered" {
 		methods = slices.DeleteFunc(methods, func(m string) bool { return m == "ccswitch" })
 		out["choices"] = methods
-		if slices.Contains(methods, "direct") {
+		if mode == "" && out["ccswitch_profile_present"] != true && slices.Contains(methods, "direct") {
 			out["recommended"] = "direct"
 		}
 		if mode == "ccswitch" {
@@ -272,6 +288,9 @@ func (a app) gatewayCheck(in result, s *session) (result, error) {
 	switch mode {
 	case "ccswitch":
 		out["state"] = "import_confirmation_required"
+		out["next_action"] = "confirm_import"
+		out["preserve_default"] = true
+		out["hint"] = "仅新增，保留现有默认供应商。请本人在网页确认，然后在 CC Switch 查看列表。未收到导入或启用回执。"
 		q := url.Values{"app": {target}, "key": {strconv.FormatInt(id, 10)}, "model": {model}}
 		q.Set("group", strconv.FormatInt(cap.Group, 10))
 		q.Set("until", strconv.FormatInt(time.Now().Add(5*time.Minute).Unix(), 10))
@@ -279,7 +298,7 @@ func (a app) gatewayCheck(in result, s *session) (result, error) {
 		out["activation_state"] = "unknown"
 		out["import_state"] = "not_confirmed"
 		out["verification_source"] = "protocol_registration_only"
-		out["rollback"] = "在 CC Switch 切回原供应商，确认后移除本次导入项。"
+		out["rollback"] = "请在 CC Switch 核对默认供应商后，仅移除本次新增项。"
 
 	case "direct":
 		if e := a.directPreview(id, target, model, out, cap.Tools); e != nil {

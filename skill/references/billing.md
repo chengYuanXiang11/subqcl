@@ -6,3 +6,5 @@ wallet 一次返回 account_id、as_of、可用额、现金、授信、已用和
 
 查单 Key 用 report 带 key_id，不能改用账户总额。账单用 billing，按明确时区和起止时间查 summary、breakdown 或 entries。分组维度可用 model_group、day_model_group。信用额度用 billing_type=credit，钱包用 balance，未分组用 ungrouped=true。翻页保留原条件及时间边界，沿用 next_cursor，不混用页码。历史扣费只按当时的账单解释，指标缺失时列已知小计和覆盖警告，不报零。去重请求数取汇总，缓存创建和读取分列。
 仅在用户要求导出账单时使用 billing_export，首次传筛选条件，之后只传 export_id 查进度。完成后返回 download_page，需本人登录下载。不要反复创建或用用量 CSV 替代账单。权限不足时区分助手设备财务权限和业务 API Key 的账单查询开关，不代开，不查其他账号。
+
+导出任务完成时直接提供下载入口，不重新拉取全部明细制作工作簿，除非用户明确要求自定义文件。账号限额用 quotas。rpm 和 tpm 为 0 表示该层未设置上限，仍受其他限制；指定分组时用 group_id 查询实际适用的每分钟请求上限。不要按账号值推断平台总量。

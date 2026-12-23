@@ -166,6 +166,10 @@ func TestMCPStdioMatrix(t *testing.T) {
 	const keyArgs = `{"key_id":55}`
 	const claudeArgs = `{"key_id":55,"target":"claude"}`
 	check(call("status", "{}", ""), unauthorized)
+	if got := call("update_notice", `{"action":"current"}`, ""); got["version"] != packageVersion {
+		t.Fatal(got)
+	}
+	call("update_notice", `{"action":"install"}`, "invalid_arguments")
 	call("key_configure", keyArgs, "login_required")
 	call("login_resume", "{}", "login_required")
 	code := exchange{"code", "client_id=subqcl", fmt.Sprintf(`{"device_code":"%s","verification_uri":"%s/devices","user_code":"ABCD-EFGH-2345","interval":1,"expires_in":120}`, testToken("d"), server.URL)}
@@ -181,7 +185,7 @@ func TestMCPStdioMatrix(t *testing.T) {
 	call("key_configure", claudeArgs, "authorization_pending")
 	token := exchange{"token", "client_id=subqcl&device_code=" + testToken("d") + "&grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code", fmt.Sprintf(`{"access_token":"%s","refresh_token":"%s","access_expires_at":4102444800,"expires_at":4102445800}`, testToken("a"), testToken("r"))}
 	status := exchange{"status", "", `{"state":"active","id":"0123456789abcdef0123456789abcdef","expires_at":4102445800,"balance":true,"usage":true,"paid_chat":true,"assistant":true}`}
-	const authorized = `{"state":"authorized","device":"01234567","expires_at":4102445800,"scope":["me","balance","usage","records","keys","models","paid_chat"]}`
+	const authorized = `{"state":"authorized","device":"01234567","expires_at":4102445800,"scope":["me","balance","usage","records","keys","models","paid_chat"],"permissions":["查看账号信息","查看账户余额","查看用量","查看消费明细","查看密钥摘要","查询模型和报价","通过助手发起付费对话"]}`
 	check(call("login_resume", "{}", "", token, status), authorized)
 	check(call("status", "{}", "", status), authorized)
 	check(call("login_start", "{}", "", status), authorized)
@@ -252,7 +256,7 @@ func TestMCPStdioMatrix(t *testing.T) {
 	}
 	enabled := status
 	enabled.reply = strings.Replace(status.reply, `"assistant":true`, `"assistant":true,"key_module":true`, 1)
-	check(call("status", "{}", "", enabled), strings.Replace(authorized, `"paid_chat"`, `"key_module","paid_chat"`, 1))
+	check(call("status", "{}", "", enabled), strings.Replace(strings.Replace(authorized, `"paid_chat"`, `"key_module","paid_chat"`, 1), `"通过助手发起付费对话"`, `"管理 API 密钥","通过助手发起付费对话"`, 1))
 	readKey := exchange{reveal, envRequest, `{"id":55,"key":"` + testConfigKey + `","operation_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","group_id":7,"private":"never-display"}`}
 	// Only release the key after model visibility and protocol checks.
 	listModels := exchange{"actions/models", keyArgs, `{"models":[{"id":"demo"},{"id":"demo-flash"}]}`}
@@ -299,6 +303,8 @@ func TestMCPStdioMatrix(t *testing.T) {
 		{"quotas", `{}`, `{"source":"quotas"}`},
 		{"subscriptions", `{}`, `{"source":"subscriptions"}`},
 		{"model_offers", `{}`, `{"offers":[]}`},
+		{"model_compare", `{"input_tokens":100,"output_tokens":10}`, `{"comparison":[]}`},
+		{"account_overview", `{}`, `{"account_id":17}`},
 		{"billing_export", `{"export_id":"example"}`, `{"status":"pending"}`},
 		{"available_models", `{}`, `{"source":"available_models"}`},
 		{"diagnose", `{"key_id": 55}`, `{"source":"diagnose"}`},
@@ -378,6 +384,10 @@ func TestMCPStdioMatrix(t *testing.T) {
 
 	check(call("revoke", "{}", "", exchange{"revoke", "client_id=subqcl&token=" + testToken("r"), `{"revoked":true}`}), `{"state":"revoked"}`)
 	check(call("status", "{}", ""), unauthorized)
+	if got := call("update_notice", `{"action":"current"}`, ""); got["version"] != packageVersion {
+		t.Fatal(got)
+	}
+	call("update_notice", `{"action":"install"}`, "invalid_arguments")
 	call("models", `{"key_id":55}`, "login_required")
 	if _, err := os.Stat(filepath.Join(dir, "session.json")); !os.IsNotExist(err) {
 		t.Fatal("session not removed")

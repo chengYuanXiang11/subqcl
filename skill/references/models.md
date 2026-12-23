@@ -1,6 +1,8 @@
 # 选择模型与密钥
 
-查支持模型、个人报价和折扣先用 model_offers(compact=true)。CLI 使用 `subqcl models offers --compact`。offer_groups 中的 models 共用 quote，完整档位在 quote.price.tiers。仅在用户需要逐项明细时使用默认展开视图，按指定 Key 限定范围用 --key-id，模糊查用 --search。JSON 位置参数同样可用。翻到 more=false，按 group_id 和 model_id 合并各页 key_ids，失败的 Key 标注未核实。catalog 表示本人可见目录，key_ids 仅表示网关可见，不能承诺实测可用。缺价时展示 price_status，禁止改关键词循环或查历史账单补价。工具不可用才回退到旧版查询。
+模型报价用 model_offers(all=true) 或 `subqcl models offers --all`。每个 offer_groups 的 models 和 numbers 按位置对应，共用 quote。编号只属于当前展示的结果，下一轮使用编号前还原为完整模型、分组和密钥。编号有歧义时询问，配置前重新预检。不要将报价条数当成模型数量，按 coverage 展示。只有 next_page 非空且 next_action=next_page 才传 page（其他参数保持不变）。跨批按分组和模型合并密钥、重新连续编号，不累加批次内去重数。failed 表示查询失败，标未核实。可见不代表实测。只查指定 Key 传 key_id，按 key_ids 筛选，密钥名重复时附编号。
+
+费用比较用 model_compare，传每次输入、输出 Token 和请求次数。只比较相同条件下有报价且有可见密钥的模型，不把缺价当零。总价基于当前报价，缓存、其他计费方式和未来变价不在此估算内。
 
 price.tiers 中 standard_input/output 是渠道基价，input/output 是已计倍率的适用价，单位美元/百万 Token。input_ratio_to_official 与 output_ratio_to_official 分别为适用价除以对应档官方价，0.8 表示八折，缺少同口径基准时写无法计算。effective_multiplier 是渠道综合倍率，不可直接当作相对厂商的折扣。估算先核对上下文档位、币种、缓存和分时条件，列明输入、输出和总额。仅提供用户可见报价，不推测采购成本、利润和内部限额。
 

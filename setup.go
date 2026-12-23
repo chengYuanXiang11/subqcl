@@ -32,8 +32,17 @@ var priorReferences = map[string]string{
 	"clients/codex.md":      "d96bbfe52d7a4de5b3e54bce7dc47643d9431e3ccb7e688ebfe860db9489b87b",
 }
 
-// A custom reference is never silently overwritten. Recover every managed
-// file along with the entry document and the client registration.
+// Known content from the immediately preceding assistant packages.
+var priorAssistantRefs = map[string]string{
+	"references/account.md":      "87d458a3519fa82fd4ee33dafee020ace39b6b9812107e0d3b517b42c6500228",
+	"references/presentation.md": "264db19b135e87e3545dbe4fd635df2b5740bde810fa66ae87b9f8ba41b19cfb",
+	"references/models.md":       "6a26d803bb213b9f30bb5b1d9089d3691bda679eb541f61a88c065f483a25f4a",
+	"references/billing.md":      "5d37c993013048388ecf2038a416a18efdb6cdf1ac9b1711c20190b6dc687dfd",
+	"references/gateway.md":      "6ffb82e762c319904adfb032d024bf689142ce1b6eeb14c7df039c5fff6b019e",
+	"references/diagnosis.md":    "3a98e57e17a96608319997f0840d8332564e23869ae2b37b875d4605900de122",
+}
+
+// Custom references are never silently overwritten.
 func skillReferences(home, root string, readOnly bool) ([]change, error) {
 	var changes []change
 	for _, dir := range []string{"references", "clients"} {
@@ -57,7 +66,7 @@ func skillReferences(home, root string, readOnly bool) ([]change, error) {
 			if bytes.Equal(data, b) {
 				continue
 			}
-			if st != nil && priorReferences[dir+"/"+entry.Name()] != digest(b) {
+			if path := dir + "/" + entry.Name(); st != nil && priorReferences[path] != digest(b) && priorAssistantRefs[path] != digest(b) {
 				return nil, configConflict
 			}
 			changes = append(changes, change{path, st, b, data})
@@ -69,7 +78,9 @@ func skillReferences(home, root string, readOnly bool) ([]change, error) {
 // Previous signed-off release contents. Local edits are never replaced.
 func knownSkill(b []byte) bool {
 	switch digest(b) {
-	case "0b18a496d3dd6044d31c262d2fb47bd5f409ca095ee7a66e1c648c0806a7d662",
+	case "b4c69b61e0c3c4a551892798699fdb9c6db5f6ad8fb8ba26ad16a6474eeb9091",
+		"f67fbb4498728b9587368a85fe0f5bcefed0203914974491a3de7ac75f2883c8",
+		"0b18a496d3dd6044d31c262d2fb47bd5f409ca095ee7a66e1c648c0806a7d662",
 		"ed4b75c4b8edebf1fc7956000e3b31b9c159630595ac375c06d43cb8ebc7c691",
 		"36286690c667bed0faefafb202967ed2e64d470fd2ba348d0c2a8f4b704ceaa9",
 		"6ea6d861d5ef378540fe935de75317f3d94a55f234b545096f5ae755cc1ff216",
@@ -524,6 +535,9 @@ func (a app) setupArgs(args []string) (result, error) {
 		return nil, problem("invalid_arguments")
 	}
 	out, e := a.setupClient(action, client)
+	if e == nil && out["state"] == "installed" && out["mcp"] == "handshake_and_read_verified" {
+		a.recordInstalled(packageVersion)
+	}
 	if e != nil || action != "setup" || out["state"] != "installed" {
 		return out, e
 	}

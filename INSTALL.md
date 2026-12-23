@@ -1,4 +1,4 @@
-# TOK 助手 0.9.0
+# TOK 助手 0.10.0
 
 保留原任务。安装仅连接助手，不切换模型、不改密钥、不调用付费模型。
 
@@ -6,7 +6,7 @@
 
 按接入指令核对站点。默认 https://tok.my。若指令明确指定环境，将相同参数放在下文每条 subqcl 命令的子命令前，使用该站点和相应的本地 MCP 名称。任何站点不一致都停止，不切换账号或回退到其他环境。复用同站点同账号的连接，已有远程 OAuth 走第 3 节。
 
-有本机命令时，用 subqcl --help 检查站点和版本。缺失或旧版本且用户要求安装时执行 `npm install -g subqcl@0.9.0-beta.0 --include=optional --ignore-scripts --registry=https://registry.npmjs.org/`。无 Node 时用本站 /downloads/subqcl/manifest.json 匹配平台并校验 SHA-256。不要降级。
+有本机命令时，用 subqcl --help 检查站点和版本。缺失或旧版本且用户要求安装时执行 `npm install -g subqcl@0.10.0-beta.0 --include=optional --ignore-scripts --registry=https://registry.npmjs.org/`。无 Node 时用本站 /downloads/subqcl/manifest.json 匹配平台并校验 SHA-256。不要降级。
 
 按 subqcl install --help 识别当前宿主，执行 subqcl install --client <client>。区分 codex 与 codex-desktop、claude 与 claude-desktop。其他宿主见 [客户端说明](/skills/subqcl/clients/hosts.md)。host_managed_mcp 时用 subqcl skills install --client codex 安装 Skill，再用宿主管理入口注册。核对本地 tok-local（指定站点时以 --help 返回为准）的 gateway_status.version 与 site。未加载时只用核实过的 CLI 继续，不能报告 MCP 已可用。
 
@@ -16,7 +16,7 @@
 
 立即展示 [打开 TOK 授权页](verification_uri_complete)，另附 verification_uri、配对码 user_code、当地期限 expires_at。使用本次返回值。请本人在自己的浏览器确认，不代操作，不索取任何凭据或回调地址。
 
-消息可即时送达时执行 subqcl login --resume 一次。无法即时送达时先结束本轮，用户返回后核对原申请再继续。device_busy 回到已有进程，过期或拒绝则停止。完成后用 subqcl status 和 subqcl me 复核。
+消息可即时送达时执行 subqcl login --resume 一次。无法即时送达时先结束本轮，用户返回后核对原申请再继续。device_busy 回到已有进程，过期或拒绝则停止。配对成功后，若需查询概况，直接用 subqcl account overview 核对并回答。
 
 ## 3. 远程授权
 
@@ -24,9 +24,13 @@
 
 ## 4. 完成原任务
 
-按[展示规范](/skills/subqcl/references/presentation.md)输出。只安装时不查询。按需用 wallet 查余额，缺权限时仅报告 balance 的可见字段。今日分模型消费使用 report、group_by=model 和 actual_cost 美元，usage 仅查合计。缺失数据注明原因。后续明确请求配置模型时按 [Skill](/skills/subqcl/SKILL.md) 操作。
+按[展示规范](/skills/subqcl/references/presentation.md)输出。只安装时不查询。已连接时，概况用 account_overview 一次获取账号、权限、授权期限、余额和今日分模型消费。用白话展示权限，不输出字段名。仅查余额用 wallet，缺权限时只展示 balance 的可见字段。今日分模型消费使用 report、group_by=model 和 actual_cost 美元，usage 仅查合计。缺失数据注明原因。后续明确请求配置模型时按 [Skill](/skills/subqcl/SKILL.md) 操作。
 
+
+## 更新
+
+常规查询无需检查版本。仅在 meta.update.notify 为 true 时于答复末尾简短提醒。本人同意后按[账户说明](/skills/subqcl/references/account.md)同步当前客户端，不跨站或重配模型。
 
 ## 命令参考
 
-模型与折扣用 `subqcl models offers --compact`，可指定 --key-id 或 --search。支持 --search glm-5.3 或单个 JSON 对象。查 [命令参考](/docs/cli.json)、[MCP 工具](/docs/mcp.json) 和 [助手 API](/docs/openapi.json)。只下载 Skill 时从 tok-agent.zip 提取 subqcl 目录并保留所有引用，安装说明不会授予账户权限。
+模型与折扣用 `subqcl models offers --all`，可指定 --key-id 或 --search。支持 --search glm-5.3 或单个 JSON 对象。查 [命令参考](/docs/cli.json)、[MCP 工具](/docs/mcp.json) 和 [助手 API](/docs/openapi.json)。只下载 Skill 时从 tok-agent.zip 提取 subqcl 目录并保留所有引用，安装说明不会授予账户权限。

@@ -3,12 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -54,29 +55,84 @@ func npmCommand(ctx context.Context, dir string, args ...string) (string, error)
 }
 
 func (a app) update(args []string) (result, error) {
-	if len(args) > 1 || len(args) == 1 && args[0] != "--check" {
-		return nil, problem("invalid_arguments")
+	if len(args) > 0 && (args[0] == "--later" || args[0] == "--skip") {
+		if len(args) > 2 {
+			return nil, problem("invalid_arguments")
+		}
+		version := ""
+		if len(args) == 2 {
+			version = args[1]
+		}
+		return a.deferUpdate(args[0], version, time.Now())
+	}
+	check := false
+	client := ""
+	for len(args) > 0 {
+		switch {
+		case args[0] == "--check" && !check:
+			check = true
+			args = args[1:]
+		case args[0] == "--client" && client == "" && len(args) > 1 && slices.Contains(localClients, args[1]):
+			client = args[1]
+			args = args[2:]
+		default:
+			return nil, problem("invalid_arguments")
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	lookup, end := context.WithTimeout(ctx, 10*time.Second)
+	remote, topics, e := readBeta(lookup, &http.Client{})
+	end()
+	if e != nil {
+		return nil, problem("update_check_failed")
+	}
+	diff, e := compareBeta(remote)
+	if e != nil {
+		return nil, e
+	}
+	now := time.Now().Unix()
+	_ = a.editRelease(func(s *releaseState) bool {
+		s.Attempt = now
+		s.Checked = now
+		s.Latest = remote
+		s.Topics = safeTopics(topics)
+		if diff > 0 {
+			s.Shown = remote
+		}
+		return true
+	})
+	out := result{"current": packageVersion, "available": remote, "newer": diff > 0, "changed": false}
+	if v := releaseHighlights(topics); diff > 0 && len(v) > 0 {
+		out["highlights"] = v
+	}
+	if check {
+		if client != "" {
+			a.checkInstalledClient(client, out)
+		}
+		return out, nil
+	}
+	if client == "" {
+		client, _ = resolveTarget("auto")
+	}
+	if diff <= 0 {
+		if client != "" {
+			a.recordInstalled(packageVersion)
+			a.syncUpdatedClient(ctx, out, client, "")
+		}
+		return out, nil
 	}
 	dir, e := os.MkdirTemp("", "subqcl-update-*")
 	if e != nil {
 		return nil, storage
 	}
 	defer os.RemoveAll(dir)
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
-	remote, e := npmCommand(ctx, dir, "view", "subqcl@beta", "version", "--prefer-online")
-	if e != nil {
-		return nil, e
-	}
-	diff, e := compareBeta(remote)
-	if e != nil {
-		return nil, e
-	}
-	out := result{"current": packageVersion, "available": remote, "newer": diff > 0, "changed": false}
-	if diff <= 0 || len(args) > 0 {
+	root, e := npmCommand(ctx, dir, "root", "--global")
+	if e == problem("npm_unavailable") {
+		out["state"] = "manual"
+		out["hint"] = "请从当前站点下载新版原生包，校验后同步当前客户端。"
 		return out, nil
 	}
-	root, e := npmCommand(ctx, dir, "root", "--global")
 	if e != nil {
 		return nil, e
 	}
@@ -91,7 +147,7 @@ func (a app) update(args []string) (result, error) {
 	rel, e := filepath.Rel(filepath.Join(root, "subqcl"), exe)
 	if e != nil || !filepath.IsLocal(rel) || !strings.HasPrefix(rel, "node_modules"+string(os.PathSeparator)) {
 		out["state"] = "manual"
-		out["hint"] = "Only a global npm installation can self-update. Use a matching native release or npm install -g subqcl@" + remote + " --include=optional --ignore-scripts"
+		out["hint"] = "当前为独立安装，请从本站下载匹配的原生版本，或使用 npm install -g subqcl@" + remote + " --include=optional --ignore-scripts"
 		return out, nil
 	}
 	// Stage under the same filesystem. The existing global bin shims continue
@@ -123,7 +179,14 @@ func (a app) update(args []string) (result, error) {
 	}
 	out["changed"] = true
 	out["state"] = "updated"
-	out["next"] = fmt.Sprintf(a.cli()+" install --client <client>  (%s)", remote)
+	out["installed"] = remote
+	a.recordInstalled(remote)
+	if client == "" {
+		out["next"] = a.cli() + " install --client <client>"
+		out["hint"] = "CLI 已更新。请选择要同步 Skill 和本地 MCP 的客户端。"
+	} else {
+		a.syncUpdatedClient(ctx, out, client, filepath.Join(root, "subqcl"))
+	}
 	return out, nil
 }
 

@@ -14,12 +14,13 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"time"
 )
 
-const version = "0.9.0"
+const version = "0.10.0"
 
 // Default site for the standalone client. Never take a credential destination from a project,
 // an environment variable or the server's token response.
@@ -118,7 +119,7 @@ func (a app) send(req *http.Request, out any) error {
 		}
 		if json.Unmarshal(raw, &fail) == nil {
 			switch fail.Error {
-			case "export_not_found", "export_expired", "key_module_required", "operation_limit", "test_not_available", "configuration_changed", "probe_budget_exceeded", "gateway_timeout", "gateway_invalid_request", "protocol_mismatch", "model_unavailable", "protocol_unverified", "capabilities_unavailable", "key_disabled", "key_expired", "key_quota_exhausted", "key_rejected", "ip_restricted", "insufficient_balance", "subscription_expired", "group_unavailable", "gateway_forbidden", "gateway_unavailable", "invalid_model_list", "pricing_unavailable", "operation_failed", "invalid_request", "admin_required", "target_unavailable", "unknown_action", "authorization_pending", "slow_down", "access_denied", "expired_token", "access_expired", "insufficient_scope", invalid, "verification_unavailable":
+			case "list_changed", "export_not_found", "export_expired", "key_module_required", "operation_limit", "test_not_available", "configuration_changed", "probe_budget_exceeded", "gateway_timeout", "gateway_invalid_request", "protocol_mismatch", "model_unavailable", "protocol_unverified", "capabilities_unavailable", "key_disabled", "key_expired", "key_quota_exhausted", "key_rejected", "ip_restricted", "insufficient_balance", "subscription_expired", "group_unavailable", "gateway_forbidden", "gateway_unavailable", "invalid_model_list", "pricing_unavailable", "operation_failed", "invalid_request", "admin_required", "target_unavailable", "unknown_action", "authorization_pending", "slow_down", "access_denied", "expired_token", "access_expired", "insufficient_scope", invalid, "verification_unavailable":
 				return fail.Error
 			}
 		}
@@ -345,7 +346,7 @@ func (a app) query(action string, s session) (result, error) {
 			}
 
 		}
-		return result{"state": "authorized", "device": id[:8], "scope": scope, "expires_at": data.Expires}, nil
+		return result{"state": "authorized", "device": id[:8], "scope": scope, "permissions": permissionNames(scope), "expires_at": data.Expires}, nil
 	}
 }
 
@@ -354,12 +355,28 @@ func (a app) run(args []string) (out result, err error) {
 	if len(args) == 2 && args[0] == "docs" && args[1] == "--json" {
 		return a.reference(), nil
 	}
-	if len(args) >= 2 && args[0] == "models" && args[1] == "offers" {
-		args = append([]string{"model_offers"}, args[2:]...)
+	var normalErr error
+	args, normalErr = normalizeCommands(args)
+	if normalErr != nil {
+		return nil, normalErr
+	}
+	if len(args) > 1 && args[0] == "billing_export" && args[len(args)-1] == "--wait" {
+		if a.loginProgress == nil {
+			return nil, bad
+		}
+		return a.waitExport(args[:len(args)-1], 5*time.Second)
+	}
+	if len(args) == 1 && args[0] == "ccswitch_status" {
+		out := result{"site": a.site, "writes": false}
+		a.reportSwitch(out)
+		return out, nil
 	}
 	if len(args) > 0 {
 		switch args[0] {
 		case "install", "setup", "skills", "mcp", "update":
+			if args[0] == "update" && len(args) == 2 && args[1] == "--help" {
+				return result{"usage": []string{"update --check [--client <client>]", "update [--client <client>]", "update --later [version]", "update --skip [version]"}, "hint": "检查只查询版本和指定客户端状态。本人同意后才更新，稍后提醒为 7 天，跳过仅针对指定版本。"}, nil
+			}
 			if len(args) == 2 && args[1] == "--help" {
 				return result{"clients": localClients, "usage": []string{"install --client <name>", "setup --client <name>", "skills install|sync --client <name>", "mcp install|repair|check --client <name>", "update [--check]"}}, nil
 			}
@@ -465,7 +482,7 @@ func (a app) run(args []string) (out result, err error) {
 		return a.help(args[0], spec), nil
 	}
 	if len(args) == 0 || args[0] == "--help" {
-		return result{"commands": commandNames(), "site": a.site, "version": version, "help": "subqcl [--env prod|dev|pre] <command> --help", "default_site": productionSite, "local_mcp": a.mcpName()}, nil
+		return result{"commands": commandNames(), "site": a.site, "version": version, "help": "subqcl [--env prod|dev|pre] <command> --help", "default_site": productionSite, "local_mcp": a.mcpName(), "formats": []string{"json", "pretty", "table", "markdown"}}, nil
 	}
 	action := args[0]
 	if len(args) == 1 {
@@ -507,6 +524,24 @@ func (a app) run(args []string) (out result, err error) {
 		if err != nil {
 			return nil, err
 		}
+	}
+	if action == "update_notice" {
+		v, _ := input["version"].(string)
+		switch input["action"] {
+		case "current":
+			if v == "" {
+				return result{"version": packageVersion, "site": a.site}, nil
+			}
+		case "check":
+			if v == "" {
+				return a.update([]string{"--check"})
+			}
+		case "later", "skip":
+			if v != "" {
+				return a.deferUpdate("--"+input["action"].(string), v, time.Now())
+			}
+		}
+		return nil, bad
 	}
 	resume, streamLogin := false, false
 	if action == "login" && len(args) > 1 {
@@ -640,6 +675,12 @@ func runCLI(switchLookup func() string) {
 		os.Exit(1)
 	}
 	a := app{switchLookup: switchLookup, site: site, dir: stateDir(home, site), client: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	if len(args) == 2 && args[0] == "__refresh-beta" {
+		if at, e := strconv.ParseInt(args[1], 10, 64); e == nil {
+			a.refreshRelease(at, &http.Client{})
+		}
+		return
+	}
 	if len(args) == 1 && args[0] == "mcp" {
 		if e := a.serve(); e != nil {
 			fmt.Fprintln(os.Stderr, "mcp stopped")
@@ -648,6 +689,11 @@ func runCLI(switchLookup func() string) {
 		return
 	}
 	a.loginProgress = os.Stdout
+	args, format, parseErr := outputArgs(args)
+	if parseErr != nil {
+		json.NewEncoder(os.Stderr).Encode(a.commandError("", parseErr))
+		os.Exit(1)
+	}
 
 	if len(args) == 2 && args[1] == "-" {
 		buf, e := io.ReadAll(io.LimitReader(os.Stdin, 131073))
@@ -656,14 +702,22 @@ func runCLI(switchLookup func() string) {
 		}
 		args[1] = string(buf)
 	}
-	out, err := a.run(args)
+	out, err := a.runUserCommand(args, false)
 	if err != nil {
-		name := args[0]
-		if len(args) >= 2 && name == "models" && args[1] == "offers" {
-			name = "model_offers"
+		name := commandName(args)
+		if format != "json" {
+			fmt.Fprintln(os.Stderr, humanError(a.commandError(name, err)))
+			os.Exit(1)
 		}
 		json.NewEncoder(os.Stderr).Encode(a.commandError(name, err))
 		os.Exit(1)
+	}
+	if format != "json" {
+		fmt.Println(displayResult(commandName(args), out, format))
+		if message := noticeText(out); message != "" {
+			fmt.Println("\n" + message)
+		}
+		return
 	}
 	json.NewEncoder(os.Stdout).Encode(out)
 }

@@ -22,6 +22,7 @@ type command struct {
 const filters = "start end key_id:int group_id:int model endpoint"
 
 var commands = map[string]command{
+	"update_notice":      {"仅在本人主动询问或回应更新提醒时使用。current 查看本地运行版本，check 手动查新版，later 和 skip 需传提醒中的 version。不会安装更新。", "!action version", false, true},
 	"model_capabilities": {"只读检查本人 Key 和模型的实际分组候选协议。私有模型无需进入公开目录。", "!key_id:int !model", true, false},
 
 	"gateway_diagnose": {"只读排查当前直连。多模型核对 gateway_status 后传对应条目的 backup_id。不得改用环境变量或其他 Key。", "!target backup_id", true, false},
@@ -42,11 +43,13 @@ var commands = map[string]command{
 	"redeem_history": {"本人兑换及调整历史，不返回兑换码。", "page:int type", true, false},
 	"recharges":      {"分页查询个人支付订单，按状态、订单类型筛选。付款与入账分开。", "page:int type status", true, false},
 	"billing":        {"网页消费账单。kind 选 summary、entries、breakdown。起止 RFC3339，默认近30日。按钱包、套餐区分。", "kind start end timezone group_by group_id:int model billing_type page:int page_size:int cursor ungrouped:boolean", true, false},
-	"quotas":         {"平台配额、并发及速率限制。", "", true, false},
+	"quotas":         {"本人并发、每分钟请求与 Token 限制和平台消费额度。指定 group_id 可核对分组。0 表示账户层未限制，不是全站容量。", "group_id:int", true, false},
 	"subscriptions":  {"有效套餐、周期用量、上限和到期时间。", "", true, false},
 
-	"model_offers":     {"查全量模型与折扣请直接用 compact=true。按组简报 Key、价格和模型。官方比价缺失时折扣未知。仅按 more 翻页，不逐模型查询。", "search key_id:int page:int compact:boolean", true, false},
-	"billing_export":   {"本人授权后按账单筛选创建导出任务。查进度只传 export_id，不重复创建。", "start end timezone group_by group_id:int model billing_type ungrouped:boolean export_id", true, true},
+	"model_offers":     {"查询模型与折扣用 all=true，一次合并分页、按组编号。partial 不等于还有下一页。仅 next_action=next_page 时传 next_page 对应的 page。禁止推算平台成本和利润。", "search key_id:int page:int compact:boolean all:boolean", true, false},
+	"account_overview": {"连接后或查询账号概况时优先调用一次，返回本人权限说明、授权期限、可用余额、今日消费与模型明细。无需再查 me、wallet、report。", "", true, false},
+	"model_compare":    {"比较可见模型的无缓存文本估价，返回单次、总费用与差额，已按总费用排序。仅需输入输出 Token 数，models 为可选的逗号分隔完整 ID。", "!input_tokens:int !output_tokens:int runs:int models key_id:int page:int", true, false},
+	"billing_export":   {"用户要求导出时只创建一次，查进度仅传 export_id，完成后提供 download_page。不要重建相同的文件。", "start end timezone group_by group_id:int model billing_type ungrouped:boolean export_id", true, true},
 	"available_models": {"按精确模型 ID 搜索。选择时主显密钥名称和每百万 Token 实付单价，保留渠道、分组与价格条件；只有重名时补编号。翻完所有页再判断是否唯一。", "search page:int", true, false},
 	"diagnose":         {"按已配置的 key_id 和精确模型只读诊断。禁止凭密钥名、分组名或 Shell 变量换密钥；本机故障优先 gateway_diagnose。", "!key_id:int model", true, false},
 	"pricing":          {"按模型名称搜索本人模型广场价格、协议元数据、分组及个人倍率。", "!search", true, false},
@@ -94,6 +97,12 @@ func (a app) commandError(name string, err error) result {
 	}
 	out := result{"error": reason}
 	switch reason {
+	case "update_check_failed":
+		out["hint"] = "暂时无法查询新版，未修改安装。"
+	case "list_changed":
+		out["hint"] = "查询期间密钥列表有变化，请重新查询一次，勿拼接不同快照。"
+	case "login_required", "not_authorized":
+		out["hint"] = "尚未连接，请在当前站点完成设备授权。"
 	case "feature_not_supported", "unknown_action", "endpoint_not_found":
 		out["hint"] = "该站点不支持此接口或路径不存在。核对版本和 capabilities，不要重复登录。"
 	case configConflict:
@@ -143,6 +152,9 @@ func (a app) commandError(name string, err error) result {
 	if reason == problem("invalid_arguments") {
 		if spec, ok := commands[name]; ok {
 			out["usage"] = a.help(name, spec)
+			if name == "model_offers" {
+				out["hint"] = "使用 " + a.cli() + " models offers --all。more 和 partial 只出现在响应中，不能作为参数。不要混用 JSON 和命令行选项。"
+			}
 		} else {
 			out["help"] = a.cli() + " --help"
 		}
@@ -151,7 +163,7 @@ func (a app) commandError(name string, err error) result {
 }
 
 func commandNames() []string {
-	names := []string{"docs --json", "models offers", "install", "setup", "skills install", "skills sync", "mcp install", "mcp repair", "mcp check", "update --check", "gateway connect", "gateway rotate", "gateway diagnose", "gateway probe", "gateway verify", "gateway disconnect", "gateway check", "gateway remember", "gateway status", "backup list", "rollback", "doctor", "permissions", "update", "uninstall", "login --wait", "login --start", "login --resume", "mcp"}
+	names := []string{"billing export", "billing export --wait", "account overview", "models compare", "gateway doctor", "ccswitch status", "ccswitch import --dry-run", "docs --json", "models offers", "install", "setup", "skills install", "skills sync", "mcp install", "mcp repair", "mcp check", "update --check", "update --client", "update --later", "update --skip", "gateway connect", "gateway rotate", "gateway diagnose", "gateway probe", "gateway verify", "gateway disconnect", "gateway check", "gateway remember", "gateway status", "backup list", "rollback", "doctor", "permissions", "update", "uninstall", "login --wait", "login --start", "login --resume", "mcp"}
 	for name := range commands {
 		if !strings.HasPrefix(name, "login_") {
 			names = append(names, name)
@@ -278,16 +290,22 @@ func (a app) execute(op string, in result, s *session) (result, error) {
 }
 
 var toolFieldHelp = map[string]string{
-	"key_id":    "从本人选中的确切密钥取得正整数 ID，禁止传密钥原文、分组 ID 或按名字猜测。",
-	"model":     "精确模型 ID，保留大小写。请勿传密钥名或显示名。",
-	"group_id":  "账户可见的分组 ID，不代表密钥或模型。",
-	"search":    "比价时传完整模型 ID，按每页候选的密钥名称和适用价选择。",
-	"page":      "从 1 开始，尚有下一页时无法判断唯一候选。",
-	"quota":     "美元限额。",
-	"group_by":  "分模型统计传 model，报告实际费用 actual_cost。",
-	"target":    "用户指定的目标客户端。不可用时先说明，不改用其他客户端。",
-	"mode":      "只能从当前目标支持的 direct、ccswitch、manual 中选择。",
-	"backup_id": "从 gateway_status 选取相同站点、客户端和模型对应的恢复点 ID，换钥时使用原条目。",
+	"all":           "自动合并密钥页，单次最多核对 200 把，按 next_action 决定是否继续。",
+	"compact":       "同价同分组及相同密钥范围合并，all=true 时自动开启。",
+	"input_tokens":  "每次请求的输入 Token 数，正整数。",
+	"output_tokens": "每次请求的预估输出 Token 数，正整数。",
+	"runs":          "相同请求次数，默认 1。",
+	"models":        "按完整模型 ID 筛选，多个用英文逗号分隔。",
+	"key_id":        "从本人选中的确切密钥取得正整数 ID，禁止传密钥原文、分组 ID 或按名字猜测。",
+	"model":         "精确模型 ID，保留大小写。请勿传密钥名或显示名。",
+	"group_id":      "账户可见的分组 ID，不代表密钥或模型。",
+	"search":        "比价时传完整模型 ID，按每页候选的密钥名称和适用价选择。",
+	"page":          "从 1 开始，尚有下一页时无法判断唯一候选。",
+	"quota":         "美元限额。",
+	"group_by":      "分模型统计传 model，报告实际费用 actual_cost。",
+	"target":        "用户指定的目标客户端。不可用时先说明，不改用其他客户端。",
+	"mode":          "只能从当前目标支持的 direct、ccswitch、manual 中选择。",
+	"backup_id":     "从 gateway_status 选取相同站点、客户端和模型对应的恢复点 ID，换钥时使用原条目。",
 }
 
 func commandSchema(spec command) result {
@@ -321,7 +339,7 @@ func (a app) server() *mcp.Server {
 			if err == nil {
 				client := a
 				client.ctx = ctx
-				data, err = client.run(args)
+				data, err = client.runUserCommand(args, true)
 			}
 			if err != nil {
 				data = a.commandError(name, err)

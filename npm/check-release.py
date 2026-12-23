@@ -145,7 +145,7 @@ def run_tests(packages, tmp):
             for host_client in ("codex","claude","workbuddy","gemini","cursor","opencode","codex-desktop","claude-desktop","vscode","openclaw","windsurf","qoder-cli","codebuddy-cli"):
                 installed=json.loads(run(cli,"install","--client",host_client))
                 check(installed.get("changed") and installed["session_tools"]=="unknown", "host state was overstated")
-                check(json.loads(run(cli,"mcp","check","--client",host_client))["tools"]==40,"MCP discovery")
+                check(json.loads(run(cli,"mcp","check","--client",host_client))["tools"]==43,"MCP discovery")
                 check(not json.loads(run(cli,"install","--client",host_client))["changed"],"installer not idempotent")
                 check(json.loads(run(cli,"rollback","--id",installed["backup_id"]))["state"]=="restored","rollback")
             print("Thirteen client profiles installed, probed and rolled back")
