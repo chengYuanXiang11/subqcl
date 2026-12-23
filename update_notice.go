@@ -18,7 +18,7 @@ import (
 const (
 	updateInterval = 24 * time.Hour
 	updateSnooze   = 7 * updateInterval
-	registryBeta   = "https://registry.npmjs.org/subqcl/beta"
+	registryLatest = "https://registry.npmjs.org/subqcl/latest"
 )
 
 // Shared by CLI and local MCP for one site. Never store account or credential
@@ -50,7 +50,7 @@ func (a app) editRelease(fn func(*releaseState) bool) error {
 		return err
 	}
 	defer unlock()
-	path := filepath.Join(dir, "beta.json")
+	path := filepath.Join(dir, "stable.json")
 	raw, info, err := readConfig(path)
 	if err != nil {
 		return err
@@ -81,7 +81,8 @@ func freshUpdate(at int64, now time.Time) bool {
 // Only known tags from the public package can reach a conversation.
 // Do not pass through free-form npm descriptions, executable text or URLs.
 var releaseLabels = map[string]string{
-	"overview": "账户概览", "pricing": "模型报价与比价", "setup": "客户端接入",
+	"diagnostics": "安全诊断和模型探测",
+	"overview":    "账户概览", "pricing": "模型报价与比价", "setup": "客户端接入",
 	"billing": "账单与导出", "updates": "更新提醒", "performance": "查询性能", "fixes": "问题修复",
 }
 
@@ -106,8 +107,8 @@ func releaseHighlights(topics []string) []string {
 	return labels
 }
 
-func readBeta(ctx context.Context, client *http.Client) (string, []string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, registryBeta, nil)
+func readLatest(ctx context.Context, client *http.Client) (string, []string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, registryLatest, nil)
 	if err != nil {
 		return "", nil, err
 	}
@@ -126,7 +127,7 @@ func readBeta(ctx context.Context, client *http.Client) (string, []string, error
 		Topics  []string `json:"tokHighlights"`
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 65537))
-	if resp.StatusCode != 200 || err != nil || len(body) > 65536 || json.Unmarshal(body, &pkg) != nil || pkg.Name != "subqcl" || !betaPattern.MatchString(pkg.Version) {
+	if resp.StatusCode != 200 || err != nil || len(body) > 65536 || json.Unmarshal(body, &pkg) != nil || pkg.Name != "subqcl" || !releasePattern.MatchString(pkg.Version) {
 		return "", nil, protocol
 	}
 	return pkg.Version, pkg.Topics, nil
@@ -154,7 +155,7 @@ func (a app) startReleaseWorker(at int64) {
 	if err != nil {
 		return
 	}
-	args := append(a.scopedArgs("__refresh-beta"), strconv.FormatInt(at, 10))
+	args := append(a.scopedArgs("__refresh-stable"), strconv.FormatInt(at, 10))
 	cmd := exec.Command(exe, args...)
 	cmd.Dir = a.dir
 	cmd.Env = []string{}
@@ -179,7 +180,7 @@ func (a app) refreshRelease(at int64, client *http.Client) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
-	version, topics, err := readBeta(ctx, client)
+	version, topics, err := readLatest(ctx, client)
 	if err != nil {
 		return
 	}
@@ -197,7 +198,7 @@ func (a app) refreshRelease(at int64, client *http.Client) {
 // A separately installed current CLI can repair a stale local MCP without
 // reauthorizing. Store only a verified version, not the executable path.
 func (a app) recordInstalled(installed string) {
-	if !betaPattern.MatchString(installed) {
+	if !releasePattern.MatchString(installed) {
 		return
 	}
 	_ = a.editRelease(func(s *releaseState) bool {
@@ -213,7 +214,7 @@ func (a app) recordInstalled(installed string) {
 func (a app) takeNotice(now time.Time, localMCP bool) result {
 	var notice result
 	err := a.editRelease(func(s *releaseState) bool {
-		if diff, e := compareBeta(s.Installed); e == nil && diff > 0 {
+		if diff, e := compareRelease(s.Installed); e == nil && diff > 0 {
 			if !localMCP || s.RestartShown == s.Installed {
 				return false
 			}
@@ -221,7 +222,7 @@ func (a app) takeNotice(now time.Time, localMCP bool) result {
 			s.RestartShown = s.Installed
 			return true
 		}
-		diff, e := compareBeta(s.Latest)
+		diff, e := compareRelease(s.Latest)
 		if e != nil || diff <= 0 || !freshUpdate(s.Checked, now) || s.Skipped == s.Latest || s.Shown == s.Latest || s.Later == s.Latest && s.Until > now.Unix() {
 			return false
 		}
@@ -245,7 +246,7 @@ func (a app) deferUpdate(action, version string, now time.Time) (result, error) 
 		if version == "" {
 			version = s.Shown
 		}
-		diff, e := compareBeta(version)
+		diff, e := compareRelease(version)
 		if e != nil || diff <= 0 || version != s.Latest {
 			return false
 		}

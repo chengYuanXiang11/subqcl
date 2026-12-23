@@ -1,4 +1,4 @@
-"""Beta release only. The default command never changes GitHub or npm."""
+"""Stable releases only. The default command never changes GitHub or npm."""
 import argparse
 import base64
 import hashlib
@@ -32,17 +32,21 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
-def beta(version):
-    require(re.fullmatch(r"\d+\.\d+\.\d+-beta\.\d+", version), "Expected X.Y.Z-beta.N")
-    return tuple(map(int, re.findall(r"\d+", version)))
+def release_order(version, *, previous=False):
+    # The historical latest tag can still point at a pre-release.
+    suffix = r"(?:-beta\.([0-9]+))?" if previous else ""
+    match = re.fullmatch(r"(0|[1-9][0-9]{0,7})\.(0|[1-9][0-9]{0,7})\.(0|[1-9][0-9]{0,7})" + suffix, version)
+    require(match, "Expected X.Y.Z")
+    parts = match.groups()
+    return (*map(int, parts[:3]), len(parts) == 3 or parts[3] is None)
 
 
 def preflight():
-    beta(VERSION)
+    release_order(VERSION)
     require(MAIN["name"] == "subqcl" and MAIN["optionalDependencies"] ==
             dict.fromkeys(PACKAGES[:-1], VERSION), "Unexpected packages")
     require(MAIN["repository"]["url"] == "git+https://github.com/" + REPO + ".git", "Repository mismatch")
-    require(MAIN["publishConfig"] == {"tag": "beta", "access": "public", "registry": REGISTRY},
+    require(MAIN["publishConfig"] == {"tag": "latest", "access": "public", "registry": REGISTRY},
             "Unexpected publish configuration")
     require(f'const version = "{CORE}"' in (ROOT / "main.go").read_text(), "Native version mismatch")
     for file in ("INSTALL.md", "INSTALL.en.md", "README.md", "npm/README.md"):
@@ -103,16 +107,16 @@ def read_registry(name):
 def verify(name, expected, *, processing=False):
     doc = read_registry(name)
     tags = doc["dist-tags"]
-    if "beta" in tags:
-        require(beta(tags["beta"]) <= beta(VERSION), "Refusing to move beta backwards: " + name)
+    if "latest" in tags:
+        require(release_order(tags["latest"], previous=True) <= release_order(VERSION), "Refusing to move latest backwards: " + name)
     if VERSION not in doc["versions"]:
-        require(tags.get("beta") != VERSION, "Inconsistent registry state")
+        require(tags.get("latest") != VERSION, "Inconsistent registry state")
         return False
     dist = doc["versions"][VERSION]["dist"]
     require(dist["integrity"] == expected, "Existing package has different digest: " + name)
-    if processing and tags.get("beta") != VERSION:
+    if processing and tags.get("latest") != VERSION:
         return False
-    require(tags.get("beta") == VERSION, "Existing package has different tag: " + name)
+    require(tags.get("latest") == VERSION, "Existing package has different tag: " + name)
     url = REGISTRY + name + "/-/" + name + "-" + VERSION + ".tgz"
     require(dist["tarball"] == url, "Unexpected download URL")
     with urlopen(url, timeout=35) as response:
@@ -122,7 +126,7 @@ def verify(name, expected, *, processing=False):
 
 
 def publish_one(path):
-    subprocess.run(["npm", "publish", str(path), "--access=public", "--tag=beta",
+    subprocess.run(["npm", "publish", str(path), "--access=public", "--tag=latest",
                     "--ignore-scripts", "--registry=" + REGISTRY, "--fetch-retries=0"],
                    cwd=ROOT / "npm", check=True, timeout=180)
 
@@ -168,10 +172,10 @@ def smoke():
                "npm_config_cache": tmp + "/cache", "npm_config_ignore_scripts": "true",
                "npm_config_userconfig": os.devnull, "npm_config_audit": "false"}
         subprocess.run(["npm", "install", "--global", "--prefix", tmp, "--include=optional",
-                        "subqcl@beta"], check=True, cwd=tmp, env=env, timeout=180)
+                        "subqcl@latest"], check=True, cwd=tmp, env=env, timeout=180)
         exe = Path(tmp) / "bin/subqcl"
         for args, expected in [([exe, "--version"], VERSION),
-                               (["npx", "--yes", "subqcl@beta", "--version"], VERSION)]:
+                               (["npx", "--yes", "subqcl@latest", "--version"], VERSION)]:
             got = subprocess.check_output(args, cwd=tmp, env=env, text=True, timeout=90)
             require(got.strip() == expected, "Wrong installed version")
         status = subprocess.check_output([exe, "status"], cwd=tmp, env=env, text=True, timeout=30)

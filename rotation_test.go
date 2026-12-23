@@ -110,6 +110,18 @@ func TestWorkBuddyEarlierModelKeepsItsOwnKey(t *testing.T) {
 			t.Fatal("silently selected latest", e)
 		}
 	}
+	status, err := a.gatewayStatus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, _ := json.Marshal(status)
+	if bytes.Contains(encoded, []byte(testConfigKey)) || bytes.Contains(encoded, []byte("do-not-touch")) || !bytes.Contains(encoded, []byte("无需为此恢复")) {
+		t.Fatal("unsafe or unclear shared-file diagnostics")
+	}
+	hint := a.commandError("gateway_diagnose", problem("snapshot_ambiguous"))
+	if hint["next_action"] != "gateway_status" {
+		t.Fatal(hint)
+	}
 	old, e := a.rotationSource("workbuddy", first["backup_id"].(string))
 	if e != nil {
 		t.Fatal(e)

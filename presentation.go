@@ -263,10 +263,7 @@ func present(name string, d object, format string) string {
 				rows.add("客户端", "模型", "密钥编号", "配置核对")
 				for _, v := range arr(d["direct"]) {
 					r := obj(v)
-					state := "配置发生变化，请重新核对"
-					if r["entry_matches"] == true {
-						state = "配置匹配，未确认运行状态"
-					}
+					state := entrySummary(r["files_match"] == true, r["entry_matches"] == true)
 					rows.add(plain(r["target"]), plain(r["model"]), plain(r["key_id"]), state)
 				}
 			}

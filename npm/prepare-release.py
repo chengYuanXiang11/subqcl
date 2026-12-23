@@ -62,7 +62,7 @@ def build(stage):
            "npm_config_cache":str(stage/"cache"), "npm_config_update_notifier":"false"}
     manifest = json.loads((RELEASE/"manifest.json").read_text())
     checks = {row["file"]:row["sha256"] for row in manifest["files"]}
-    if manifest["version"] != NATIVE or not re.fullmatch(r"\d+\.\d+\.\d+-beta\.\d+", VERSION):
+    if manifest["version"] != NATIVE or not re.fullmatch(r"\d+\.\d+\.\d+", VERSION):
         raise ValueError("Invalid native or npm version")
     pins, packages = {}, {}
     licenses = notices()

@@ -9,6 +9,7 @@ import (
 )
 
 var shortcuts = map[string]string{
+	"models probe":   "model_probe",
 	"billing export": "billing_export", "account overview": "account_overview", "models offers": "model_offers", "models compare": "model_compare",
 	"gateway doctor": "gateway_status", "ccswitch status": "ccswitch_status", "ccswitch import": "gateway_check",
 	"gateway check": "gateway_check", "gateway status": "gateway_status",

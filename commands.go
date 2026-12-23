@@ -22,6 +22,7 @@ type command struct {
 const filters = "start end key_id:int group_id:int model endpoint"
 
 var commands = map[string]command{
+	"model_probe":        {"批量文本探测。先无 confirm 预览，列出模型、密钥编号、次数、估价和跳过项。仅本人确认此清单后传 confirm=plan_id，可能收费。勿重放。", "key_id:int models confirm", true, true},
 	"update_notice":      {"仅在本人主动询问或回应更新提醒时使用。current 查看本地运行版本，check 手动查新版，later 和 skip 需传提醒中的 version。不会安装更新。", "!action version", false, true},
 	"model_capabilities": {"仅当需要核实指定 Key 和模型的协议或客户端兼容性时查询。价格推荐直接用 model_offers。", "!key_id:int !model", true, false},
 
@@ -29,7 +30,7 @@ var commands = map[string]command{
 
 	"gateway_probe": {"用户明确要求再次实测时使用。会产生费用。先查看配置或换钥的 test_state，未确认结果时不可补测或换 Key。", "!target backup_id", true, true},
 
-	"gateway_status": {"本机离线核对 TOK 直连配置、恢复点与 CC Switch 安装提示。文件匹配不代表已启用。", "", false, false},
+	"gateway_status": {"仅用此工具的脱敏条目核对配置和恢复点，禁止读取或展示原始配置文件。文件匹配不代表已启用。", "", false, false},
 	"gateway_check":  {"留空 mode 查询当前目标可选方式。仅在 choices 中选择 direct、ccswitch 或 manual；未注册时先提供安装入口。指定模式后只读核对模型和协议。多把候选展示密钥名称和适用价，请本人选择，重名再附编号。", "!target mode key_id:int model skip_probe:boolean", true, false},
 	"login_start":    {"先在聊天中发出可点击的 verification_uri_complete、手动入口 verification_uri 和配对码 user_code、截止时间 expires_at。即使浏览器打不开，也请本人登录手动输入配对码并核对权限。展示后结束本轮，禁止轮询。下次只读查询自动检查原申请。", "", false, true},
 	"login_resume":   {"本人已确认且仅需核对连接时检查一次原申请。仍待确认就展示原链接并结束，不循环。只读请求直接用对应工具。", "", false, true},
@@ -105,6 +106,12 @@ func (a app) commandError(name string, err error) result {
 	}
 	out := result{"error": reason}
 	switch reason {
+	case "probe_plan_invalid":
+		out["hint"] = "计划已过期、已使用或与当前设备不符。核对已发生的费用，需重新预览并确认。"
+	case "probe_scope_too_large":
+		out["hint"] = "本次范围过大。请用 --key-id 或 --models 缩小范围，每次最多 64 个组合。"
+	case "empty_completion", "incomplete_completion":
+		out["hint"] = "未得到完整有效的文本回复。费用可能已发生，请核对记录，勿自动重试。"
 	case "expired_token":
 		out["hint"] = "授权已过期。请本人确认是否重新连接，不自动发起配对。"
 	case "access_denied":
@@ -134,8 +141,11 @@ func (a app) commandError(name string, err error) result {
 		}
 	case "probe_budget_exceeded", "pricing_unavailable":
 		out["hint"] = "无法核实测试价格或预估超过 0.01 美元，停止测试。不要换密钥或改用普通付费调用。"
-	case "configuration_changed", "snapshot_ambiguous", "snapshot_required":
-		out["hint"] = "请用 " + a.cli() + " gateway status 核对目标、恢复点和文件状态，不能从环境变量寻找替代密钥。"
+	case "snapshot_ambiguous":
+		out["hint"] = "多个模型共用配置。仅使用 " + a.cli() + " gateway status 的脱敏条目，按模型和密钥选择 backup_id 后再诊断。禁止读取或展示原始配置、凭据及环境变量。"
+		out["next_action"] = "gateway_status"
+	case "configuration_changed", "snapshot_required":
+		out["hint"] = "请用 " + a.cli() + " gateway status 核对目标、恢复点和文件状态，禁止读取原始配置或环境变量。"
 	case "insufficient_scope":
 		out["manage"] = a.site + "/profile/devices"
 		out["hint"] = "请本人核对设备和所需权限，按需开启后再继续。"
@@ -182,7 +192,7 @@ func (a app) commandError(name string, err error) result {
 }
 
 func commandNames() []string {
-	names := []string{"billing export", "billing export --wait", "account overview", "models compare", "gateway doctor", "ccswitch status", "ccswitch import --dry-run", "docs --json", "models offers", "install", "setup", "skills install", "skills sync", "mcp install", "mcp repair", "mcp check", "update --check", "update --client", "update --later", "update --skip", "gateway connect", "gateway rotate", "gateway diagnose", "gateway probe", "gateway verify", "gateway disconnect", "gateway check", "gateway remember", "gateway status", "backup list", "rollback", "doctor", "permissions", "update", "uninstall", "login --wait", "login --start", "login --resume", "mcp"}
+	names := []string{"models probe", "billing export", "billing export --wait", "account overview", "models compare", "gateway doctor", "ccswitch status", "ccswitch import --dry-run", "docs --json", "models offers", "install", "setup", "skills install", "skills sync", "mcp install", "mcp repair", "mcp check", "update --check", "update --client", "update --later", "update --skip", "gateway connect", "gateway rotate", "gateway diagnose", "gateway probe", "gateway verify", "gateway disconnect", "gateway check", "gateway remember", "gateway status", "backup list", "rollback", "doctor", "permissions", "update", "uninstall", "login --wait", "login --start", "login --resume", "mcp"}
 	for name := range commands {
 		if !strings.HasPrefix(name, "login_") {
 			names = append(names, name)
@@ -298,6 +308,12 @@ func (a app) execute(op string, in result, s *session) (result, error) {
 	if e := a.call(op, in, s, &out); e != nil {
 		return nil, e
 	}
+	if op == "chat" {
+		text, _ := out["content"].(string)
+		if strings.TrimSpace(text) == "" {
+			return nil, problem("empty_completion")
+		}
+	}
 	if strings.HasPrefix(op, "admin_") {
 		id, ok := out["request_id"].(string)
 		if !ok || !idPattern.MatchString(id) || out["state"] != "confirmation_required" {
@@ -309,6 +325,7 @@ func (a app) execute(op string, in result, s *session) (result, error) {
 }
 
 var toolFieldHelp = map[string]string{
+	"confirm":       "仅本人确认所示计划和费用后填写 plan_id，单独传入，不搭配筛选参数。",
 	"all":           "自动合并密钥页，单次最多核对 200 把，按 next_action 决定是否继续。",
 	"compact":       "同价同分组及相同密钥范围合并，all=true 时自动开启。",
 	"input_tokens":  "每次请求的输入 Token 数，正整数。",
@@ -369,4 +386,10 @@ func (a app) server() *mcp.Server {
 	}
 	return server
 }
-func (a app) serve() error { return a.server().Run(context.Background(), &mcp.StdioTransport{}) }
+func (a app) serve() error {
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return a.server().Run(ctx, &mcp.StdioTransport{})
+}

@@ -1,12 +1,12 @@
-# TOK assistant 0.10.2
+# TOK assistant 0.11.0
 
-Preserve the original task. Setup alone must not change models, modify keys or trigger paid inference.
+Setup alone must not change models or keys or run paid requests.
 
 ## 1. Check and install
 
 Default to https://tok.my. Keep any explicit environment flags before all subcommands. Stop on site mismatch. Reuse existing remote OAuth per section 3.
 
-Check subqcl --help once per session or on account, site, executable or connection change. Install only if requested and missing or older with `npm install -g subqcl@0.10.2-beta.0 --include=optional --ignore-scripts --registry=https://registry.npmjs.org/`. Without Node use the matching /downloads/subqcl/manifest.json package and verify SHA-256. Do not downgrade.
+Check subqcl --help once or after account, site or client changes. Install only if requested and missing or older with `npm install -g subqcl@0.11.0 --include=optional --ignore-scripts --registry=https://registry.npmjs.org/`. Without Node use the matching /downloads/subqcl/manifest.json package and verify SHA-256. Do not downgrade.
 
 Use subqcl setup --client <client> to connect. For installation only use subqcl install --client <client>. Distinguish codex from codex-desktop and claude from claude-desktop. Use subqcl install --help only for unknown hosts. For host_managed_mcp use subqcl skills install --client codex and the host's own MCP manager. Check gateway_status.version and site on tok-local or the server named by --help. Continue via verified CLI if tools have not loaded. Report that limitation.
 
@@ -32,3 +32,5 @@ Only show meta.update notices when notify is true. Never upgrade without consent
 ## Reference
 
 Use the installed Skill. Skip routine plans, help and web lookups. Use subqcl models offers --all for prices, discounts and key mapping. Use subqcl models compare --input-tokens N --output-tokens M --runs R for totals and differences. For requested exports, use subqcl billing export with filters and --wait last. Resume only by export_id. For Skill only keep the whole subqcl folder from tok-agent.zip.
+
+Use sanitized diagnostics only. Never read credential files. Preview with subqcl models probe and wait for explicit approval of scope and cost.

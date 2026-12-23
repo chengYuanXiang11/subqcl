@@ -83,11 +83,11 @@ class ReleaseTests(unittest.TestCase):
         verify = api["verify"]
         name = names[0]
         entry = {"integrity": "bad", "tarball": release["REGISTRY"] + name + "/-/" + name + "-" + version + ".tgz"}
-        doc = {"dist-tags": {"beta": "999.0.0-beta.0"}, "versions": {}}
+        doc = {"dist-tags": {"latest": "999.0.0-beta.0"}, "versions": {}}
         release["read_registry"] = lambda _: doc
         with self.assertRaisesRegex(ValueError, "backwards"):
             verify(name, "expected")
-        doc["dist-tags"]["beta"] = version
+        doc["dist-tags"]["latest"] = version
         doc["versions"][version] = {"dist": entry}
         with self.assertRaisesRegex(ValueError, "digest"):
             verify(name, "expected")
@@ -110,6 +110,13 @@ class ReleaseTests(unittest.TestCase):
             for call in run.call_args_list:
                 self.assertTrue({"--allow-publish", "beta.yml", "npm-beta", release["REPO"]} <= set(call.args[0]))
                 self.assertEqual(call.kwargs["env"]["npm_config_registry"], release["REGISTRY"])
+
+    def test_only_stable_tags(self):
+        order = api["release_order"]
+        self.assertLess(order("0.2.5-beta.0", previous=True), order(version))
+        for v in ("0.11.0-beta.0", "0.11.0-rc.1", "00.11.0", "latest"):
+            with self.assertRaises(ValueError):
+                order(v)
 
     def test_release_event(self):
         event = dict(created=True, deleted=False, forced=False, ref="refs/tags/" + release["TAG"])

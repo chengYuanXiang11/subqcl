@@ -166,6 +166,18 @@ func (a app) remember(target, mode string) (result, error) {
 	return result{"target": target, "preference": mode}, nil
 }
 
+// A later model can change the shared file while leaving this entry intact.
+func entrySummary(fileMatches, entryMatches bool) string {
+	switch {
+	case fileMatches:
+		return "配置与备份匹配，尚未确认客户端加载。"
+	case entryMatches:
+		return "本模型条目匹配，文件其他内容有变化，无需为此恢复。尚未确认客户端加载。"
+	default:
+		return "未能验证当前条目，请按模型核对恢复点，不要展示配置文件。"
+	}
+}
+
 func (a app) gatewayStatus() (result, error) {
 	list, e := a.snapshots()
 	if e != nil {
@@ -182,13 +194,14 @@ func (a app) gatewayStatus() (result, error) {
 			assistants = append(assistants, result{"target": s.Target, "backup_id": s.ID, "files_match": matches})
 			continue
 		}
-		rows = append(rows, result{"file": s.ConfigPath, "display_name": s.DisplayName, "group_id": s.GroupID, "key_id": s.KeyID, "target": s.Target, "model": s.Model, "site": s.Site, "state": s.State, "files_match": matches, "entry_matches": matches || a.entryMatches(s), "backup_id": s.ID, "restore_file": s.Launcher})
+		entry := matches || a.entryMatches(s)
+		rows = append(rows, result{"file": s.ConfigPath, "configuration_summary": entrySummary(matches, entry), "display_name": s.DisplayName, "group_id": s.GroupID, "key_id": s.KeyID, "target": s.Target, "model": s.Model, "site": s.Site, "state": s.State, "files_match": matches, "entry_matches": entry, "backup_id": s.ID, "restore_file": s.Launcher})
 	}
 	prefs, e := a.preferences()
 	if e != nil {
 		return nil, e
 	}
-	out := result{"version": version, "preferences": prefs, "site": a.site, "direct": rows, "assistant_installations": assistants, "runtime_verified": false}
+	out := result{"hint": "按条目核对模型和 backup_id。禁止打开、打印或粘贴含凭据的配置文件。", "version": version, "preferences": prefs, "site": a.site, "direct": rows, "assistant_installations": assistants, "runtime_verified": false}
 	a.reportSwitch(out)
 	return out, nil
 }

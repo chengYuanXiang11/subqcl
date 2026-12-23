@@ -172,6 +172,7 @@ func TestMCPStdioMatrix(t *testing.T) {
 	call("update_notice", `{"action":"install"}`, "invalid_arguments")
 	call("key_configure", keyArgs, "login_required")
 	call("login_resume", "{}", "login_required")
+	call("model_probe", "{}", "login_required")
 	code := exchange{"code", "client_id=subqcl", fmt.Sprintf(`{"device_code":"%s","verification_uri":"%s/devices","user_code":"ABCD-EFGH-2345","interval":1,"expires_in":120}`, testToken("d"), server.URL)}
 	handoff := call("login_start", "{}", "", code)
 	if expires, ok := handoff["expires_at"].(float64); !ok || int64(expires) <= time.Now().Unix() {
@@ -389,6 +390,18 @@ func TestMCPStdioMatrix(t *testing.T) {
 		t.Fatalf("incorrect export: %v %s", err, csv)
 	}
 
+	const planID = "abcdef0123456789abcdef0123456789"
+	planArgs := `{"key_id":55,"models":"demo"}`
+	preview := call("model_probe", planArgs, "", exchange{"actions/model_probe_plan", planArgs, `{"state":"confirmation_required","plan_id":"` + planID + `","count":1,"paid_calls":0}`})
+	if preview["paid_calls"] != float64(0) || preview["plan_id"] != planID {
+		t.Fatal(preview)
+	}
+	call("model_probe", `{"confirm":"`+planID+`","key_id":55}`, "invalid_arguments")
+	verified := call("model_probe", `{"confirm":"`+planID+`"}`, "", exchange{"actions/model_probe_run", `{"confirm":"` + planID + `","index":0}`, `{"index":0,"count":1,"state":"probe_succeeded","model":"demo","key_id":55,"billable_call_verified":true}`})
+	if verified["verified_models"] != float64(1) {
+		t.Fatal(verified)
+	}
+	call("chat", chat, "empty_completion", exchange{"actions/chat", chat, `{"content":"   ","model":"demo"}`})
 	check(call("revoke", "{}", "", exchange{"revoke", "client_id=subqcl&token=" + testToken("r"), `{"revoked":true}`}), `{"state":"revoked"}`)
 	check(call("status", "{}", ""), unauthorized)
 	if got := call("update_notice", `{"action":"current"}`, ""); got["version"] != packageVersion {

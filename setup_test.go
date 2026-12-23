@@ -136,15 +136,17 @@ func TestSetupSafety(t *testing.T) {
 		t.Fatal(err)
 	}
 }
-func TestCompareBeta(t *testing.T) {
-	for v, want := range map[string]int{"0.4.0-beta.1": -1, "0.9.0-beta.0": -1, "0.9.0-beta.10": -1, "0.10.0-beta.0": -1, "0.10.1-beta.0": -1, packageVersion: 0, version + "-beta.1": 1} {
-		diff, err := compareBeta(v)
+func TestCompareRelease(t *testing.T) {
+	for v, want := range map[string]int{"0.10.2": -1, packageVersion: 0, "0.11.1": 1, "1.0.0": 1} {
+		diff, err := compareRelease(v)
 		if err != nil || diff*want <= 0 && !(diff == 0 && want == 0) {
 			t.Fatal(v, diff, err)
 		}
 	}
-	if _, err := compareBeta("latest"); err == nil {
-		t.Fatal("untrusted registry version")
+	for _, v := range []string{"latest", "0.12.0-beta.0", "0.12.0+test", "00.1.0"} {
+		if _, err := compareRelease(v); err == nil {
+			t.Fatal("untrusted registry version", v)
+		}
 	}
 }
 func TestManagerMatrix(t *testing.T) {

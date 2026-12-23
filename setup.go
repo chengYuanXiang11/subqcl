@@ -26,6 +26,7 @@ var skillAssets embed.FS
 
 // Only replace byte-identical references shipped with a previous release.
 var priorReferences = map[string][]string{
+	"clients/workbuddy.md": {"c418b019abcec02d04ed736993277440163beb0c99147a8910cb9e91e8520261"},
 	"clients/codex.md": {
 		"d96bbfe52d7a4de5b3e54bce7dc47643d9431e3ccb7e688ebfe860db9489b87b",
 	},
@@ -39,14 +40,17 @@ var priorReferences = map[string][]string{
 		"68d8095d1fbf48de5222ef9e23c7630a7932097b70193cfc52b6eb9bd3e993aa",
 	},
 	"references/diagnosis.md": {
+		"7f687ad4d859b580cf8d2acb44a778c46dc0e1ffcb9e384917e1828871223056",
 		"3a98e57e17a96608319997f0840d8332564e23869ae2b37b875d4605900de122",
 	},
 	"references/gateway.md": {
+		"fdd2ae373ddfebc3018a3ead736a15196f1341c6e87f4cc88991c419c4430854",
 		"7335effcb1564798021bf24af1054063a7a4f52fee878d6d9648f9ebeef4d39f",
 		"6ffb82e762c319904adfb032d024bf689142ce1b6eeb14c7df039c5fff6b019e",
 		"d2fa922ea8a13de89d64132a0feedf82c56eef83631fbd0f68caa66d6ce1d056",
 	},
 	"references/models.md": {
+		"236424212ddaa6e607f6fe9d86f23fecdb5cf386b4f08d425977023196d924be",
 		"35ea00c8c249ad210e6c1427844c7e79b37c1e3898f1f27563907136051d43d4",
 		"e483f59f387e9ca638d15a4f948f52be399c05fe98833f4a19a46a71033fef53",
 		"6a26d803bb213b9f30bb5b1d9089d3691bda679eb541f61a88c065f483a25f4a",
@@ -94,7 +98,8 @@ func skillReferences(home, root string, readOnly bool) ([]change, error) {
 // Previous signed-off release contents. Local edits are never replaced.
 func knownSkill(b []byte) bool {
 	switch digest(b) {
-	case "b3c88eb9d59557fbf8372c76943696f68fda32f3cb1bb44b0f8faa321bccc732",
+	case "5a622eda0ef13c3afeba2b268e975a65715b3ec5253cd9b628daefef725dfd49",
+		"b3c88eb9d59557fbf8372c76943696f68fda32f3cb1bb44b0f8faa321bccc732",
 		"f0f5b87c3b947ef45f5c5b6325df3cea9c511b8ea4aeb64c227c0329dfa830b7",
 		"b4c69b61e0c3c4a551892798699fdb9c6db5f6ad8fb8ba26ad16a6474eeb9091",
 		"f67fbb4498728b9587368a85fe0f5bcefed0203914974491a3de7ac75f2883c8",

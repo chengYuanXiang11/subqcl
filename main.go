@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const version = "0.10.2"
+const version = "0.11.0"
 
 // Default site for the standalone client. Never take a credential destination from a project,
 // an environment variable or the server's token response.
@@ -120,7 +120,7 @@ func (a app) send(req *http.Request, out any) error {
 		}
 		if json.Unmarshal(raw, &fail) == nil {
 			switch fail.Error {
-			case "list_changed", "export_not_found", "export_expired", "key_module_required", "operation_limit", "test_not_available", "configuration_changed", "probe_budget_exceeded", "gateway_timeout", "gateway_invalid_request", "protocol_mismatch", "model_unavailable", "protocol_unverified", "capabilities_unavailable", "key_disabled", "key_expired", "key_quota_exhausted", "key_rejected", "ip_restricted", "insufficient_balance", "subscription_expired", "group_unavailable", "gateway_forbidden", "gateway_unavailable", "invalid_model_list", "pricing_unavailable", "operation_failed", "invalid_request", "admin_required", "target_unavailable", "unknown_action", "authorization_pending", "slow_down", "access_denied", "expired_token", "access_expired", "insufficient_scope", invalid, "verification_unavailable":
+			case "empty_completion", "incomplete_completion", "probe_plan_invalid", "probe_scope_too_large", "list_changed", "export_not_found", "export_expired", "key_module_required", "operation_limit", "test_not_available", "configuration_changed", "probe_budget_exceeded", "gateway_timeout", "gateway_invalid_request", "protocol_mismatch", "model_unavailable", "protocol_unverified", "capabilities_unavailable", "key_disabled", "key_expired", "key_quota_exhausted", "key_rejected", "ip_restricted", "insufficient_balance", "subscription_expired", "group_unavailable", "gateway_forbidden", "gateway_unavailable", "invalid_model_list", "pricing_unavailable", "operation_failed", "invalid_request", "admin_required", "target_unavailable", "unknown_action", "authorization_pending", "slow_down", "access_denied", "expired_token", "access_expired", "insufficient_scope", invalid, "verification_unavailable":
 				return fail.Error
 			}
 		}
@@ -568,6 +568,9 @@ func (a app) run(args []string) (out result, err error) {
 	if e != nil || !info.IsDir() || !private(info) {
 		return nil, storage
 	}
+	if action == "model_probe" {
+		return a.modelsProbe(input)
+	}
 	// Only pure account reads share the lock. Configuration, local writes,
 	// paid calls, status cleanup and grant changes remain exclusive.
 	if known && !spec.mutating && action != "status" && !strings.HasPrefix(action, "gateway_") {
@@ -687,8 +690,10 @@ func runCLI(switchLookup func() string) {
 		fmt.Fprintln(os.Stderr, `{"error":"invalid_environment","usage":"subqcl [--env prod|dev|pre] <command>"}`)
 		os.Exit(1)
 	}
-	a := app{switchLookup: switchLookup, site: site, dir: stateDir(home, site), client: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	if len(args) == 2 && args[0] == "__refresh-beta" {
+	ctx, stop := launcherContext()
+	defer stop()
+	a := app{ctx: ctx, switchLookup: switchLookup, site: site, dir: stateDir(home, site), client: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	if len(args) == 2 && args[0] == "__refresh-stable" {
 		if at, e := strconv.ParseInt(args[1], 10, 64); e == nil {
 			a.refreshRelease(at, &http.Client{})
 		}

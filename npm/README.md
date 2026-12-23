@@ -1,13 +1,13 @@
-# subqcl 0.10.2-beta.0 · TOK
+# subqcl 0.11.0 · TOK
 
-面向个人账号的本地 CLI 与 stdio MCP。默认连接 https://tok.my 。需配套的 0.10.2 服务端。npm 需要 Node.js 18 或以上。原生包未签名，发行清单提供 SHA-256 供核对完整性。
+面向个人账号的本地 CLI 与 stdio MCP。默认连接 https://tok.my 。需配套的 0.11.0 服务端。npm 需要 Node.js 18 或以上。原生包未签名，发行清单提供 SHA-256 供核对完整性。
 
-[安装与连接](https://github.com/chengYuanXiang11/subqcl/blob/v0.10.2-beta.0/INSTALL.md) · [English](https://github.com/chengYuanXiang11/subqcl/blob/v0.10.2-beta.0/INSTALL.en.md) · [设备管理](https://tok.my/ai-integration)
+[安装与连接](https://github.com/chengYuanXiang11/subqcl/blob/v0.11.0/INSTALL.md) · [English](https://github.com/chengYuanXiang11/subqcl/blob/v0.11.0/INSTALL.en.md) · [设备管理](https://tok.my/ai-integration)
 
 ## 从终端开始
 
 ```sh
-npm install -g subqcl@0.10.2-beta.0 --include=optional --ignore-scripts
+npm install -g subqcl@0.11.0 --include=optional --ignore-scripts
 subqcl --help
 subqcl status
 ```
@@ -16,7 +16,7 @@ subqcl status
 
 ## 站点与客户端
 
-不传参数固定连接 tok.my。内部联测在每条命令的子命令前加 `--env dev`（subaihubda.koudingvip.com）或 `--env pre`（tokenpre.koudingvip.com）。例如 `subqcl --env dev install --client codex-desktop`。不保存上次环境，出错不会换站重试。三站独立授权与恢复，旧开发站数据保留在开发环境。旧版 tok-local 指向开发站时，先在宿主核对并移除旧注册，不能直接复用为正式连接。
+默认连接 https://tok.my。已安装旧测试版的用户首次切换时请执行上面的指定版本安装命令，再同步当前客户端。不同站点的授权彼此独立。
 
 用 `subqcl install --help` 查看自动适配的客户端。Claude Desktop 和 Windsurf 仅写本地 MCP。VS Code 仅适配默认用户配置，特殊配置、受管宿主或不兼容的 JSON 请使用宿主管理入口。工具注册与切换模型分开处理。
 
@@ -42,26 +42,26 @@ subqcl ccswitch import --target claude --key-id 42 --model YOUR_MODEL_ID --dry-r
 
 ## 按任务查看
 
-- [账户与授权](https://github.com/chengYuanXiang11/subqcl/blob/v0.10.2-beta.0/skill/references/account.md)
-- [费用与余额](https://github.com/chengYuanXiang11/subqcl/blob/v0.10.2-beta.0/skill/references/billing.md)
-- [选择模型与密钥](https://github.com/chengYuanXiang11/subqcl/blob/v0.10.2-beta.0/skill/references/models.md)
-- [密钥管理](https://github.com/chengYuanXiang11/subqcl/blob/v0.10.2-beta.0/skill/references/keys.md)
-- [模型接入](https://github.com/chengYuanXiang11/subqcl/blob/v0.10.2-beta.0/skill/references/gateway.md)
-- [保留模型，只换密钥](https://github.com/chengYuanXiang11/subqcl/blob/v0.10.2-beta.0/skill/references/rotation.md)
-- [故障诊断](https://github.com/chengYuanXiang11/subqcl/blob/v0.10.2-beta.0/skill/references/diagnosis.md)
-- [恢复](https://github.com/chengYuanXiang11/subqcl/blob/v0.10.2-beta.0/skill/references/recovery.md)
-- [WorkBuddy](https://github.com/chengYuanXiang11/subqcl/blob/v0.10.2-beta.0/skill/clients/workbuddy.md)
-- [Codex](https://github.com/chengYuanXiang11/subqcl/blob/v0.10.2-beta.0/skill/clients/codex.md)
-- [Claude Code](https://github.com/chengYuanXiang11/subqcl/blob/v0.10.2-beta.0/skill/clients/claude.md)
-- [OpenCode](https://github.com/chengYuanXiang11/subqcl/blob/v0.10.2-beta.0/skill/clients/opencode.md)
-- [Cursor](https://github.com/chengYuanXiang11/subqcl/blob/v0.10.2-beta.0/skill/clients/cursor.md)
-- [Gemini CLI](https://github.com/chengYuanXiang11/subqcl/blob/v0.10.2-beta.0/skill/clients/gemini.md)
+- [账户与授权](https://github.com/chengYuanXiang11/subqcl/blob/v0.11.0/skill/references/account.md)
+- [费用与余额](https://github.com/chengYuanXiang11/subqcl/blob/v0.11.0/skill/references/billing.md)
+- [选择模型与密钥](https://github.com/chengYuanXiang11/subqcl/blob/v0.11.0/skill/references/models.md)
+- [密钥管理](https://github.com/chengYuanXiang11/subqcl/blob/v0.11.0/skill/references/keys.md)
+- [模型接入](https://github.com/chengYuanXiang11/subqcl/blob/v0.11.0/skill/references/gateway.md)
+- [保留模型，只换密钥](https://github.com/chengYuanXiang11/subqcl/blob/v0.11.0/skill/references/rotation.md)
+- [故障诊断](https://github.com/chengYuanXiang11/subqcl/blob/v0.11.0/skill/references/diagnosis.md)
+- [恢复](https://github.com/chengYuanXiang11/subqcl/blob/v0.11.0/skill/references/recovery.md)
+- [WorkBuddy](https://github.com/chengYuanXiang11/subqcl/blob/v0.11.0/skill/clients/workbuddy.md)
+- [Codex](https://github.com/chengYuanXiang11/subqcl/blob/v0.11.0/skill/clients/codex.md)
+- [Claude Code](https://github.com/chengYuanXiang11/subqcl/blob/v0.11.0/skill/clients/claude.md)
+- [OpenCode](https://github.com/chengYuanXiang11/subqcl/blob/v0.11.0/skill/clients/opencode.md)
+- [Cursor](https://github.com/chengYuanXiang11/subqcl/blob/v0.11.0/skill/clients/cursor.md)
+- [Gemini CLI](https://github.com/chengYuanXiang11/subqcl/blob/v0.11.0/skill/clients/gemini.md)
 
 ## 维护
 
 ## 更新提醒
 
-已授权的常规查询每天最多后台检查一次 npm beta。检查不携带 TOK 账号或密钥，不等待网络返回。CLI 和本地 MCP 按站点共享提醒记录。发现新版后在一次成功查询中返回 meta.update，若本次结果先返回则下次提示。没有新版或检查失败时保持静默。不会自动安装。
+已授权的常规查询每天最多后台检查一次 npm latest。检查不携带 TOK 账号或密钥，不等待网络返回。CLI 和本地 MCP 按站点共享提醒记录。发现新版后在一次成功查询中返回 meta.update，若本次结果先返回则下次提示。没有新版或检查失败时保持静默。不会自动安装。
 
 - `subqcl update --check --client workbuddy` 主动检查版本和当前安装。
 - `subqcl update --later` 七天后再提醒，`subqcl update --skip` 跳过本版。
@@ -69,3 +69,11 @@ subqcl ccswitch import --target claude --key-id 42 --model YOUR_MODEL_ID --dry-r
 - 远程 MCP 由站点维护。仅有远程 OAuth 时不会检查或安装本机程序。
 
 用 `subqcl gateway status` 查看恢复点，用 `subqcl rollback --id <backup_id>` 离线回退。卸载前可先撤销设备、恢复配置，再用 `npm uninstall -g subqcl --ignore-scripts`。原生包由 release.sh 构建，npm 流程见 npm/BUILD.md。
+
+## 批量探测
+
+用 `subqcl models probe` 预览可见的文本模型。通过 `--key-id 123` 或 `--models ID1,ID2` 缩小范围。先核对密钥、模型、协议、次数、估价和跳过项。每次最多 64 个组合。非文本模型、协议不支持、缺少报价或单次预估超过 0.01 美元时跳过。
+
+本人开启付费调用并确认清单后，执行 `subqcl models probe --confirm PLAN_ID`。确认仅适用于当前设备和该计划，最长 30 分钟。每个组合最多发一次固定短请求，按实际用量结算。超时、空回复及中断都不能判定为通过，不要自动重试。
+
+排障只使用 `subqcl gateway status` 和 `subqcl gateway diagnose`。不要展示配置文件、备份和环境变量。

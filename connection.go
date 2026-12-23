@@ -127,6 +127,7 @@ func (a app) connectionFromSnapshot(op string, in result, s *session) (result, e
 	out["backup_id"] = selected.ID
 	out["file_verified"] = a.matchesSnapshot(*selected)
 	out["entry_verified"] = true
+	out["configuration_summary"] = entrySummary(out["file_verified"] == true, true)
 	out["rollback"] = a.cli() + " rollback --id " + selected.ID
 	return out, nil
 }

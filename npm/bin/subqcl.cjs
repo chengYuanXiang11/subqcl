@@ -48,6 +48,7 @@ if (process.argv.length === 3 && process.argv[2] === '--version') {
 
 const child = spawn(exe, process.argv.slice(2), {
   stdio: 'inherit',
+  env: { ...process.env, SUBQCL_LAUNCHER_PID: String(process.pid) },
   shell: false,
   windowsHide: true
 })

@@ -41,7 +41,7 @@ def inspect_packages():
             check(meta["name"] == name and meta["version"] == VERSION, name)
             check(not any(meta.get(k) for k in ("scripts", "dependencies", "bundledDependencies")), "Unexpected install behavior")
             check(meta["repository"] == MAIN["repository"], "Repository mismatch")
-            check(meta["publishConfig"]["tag"] == "beta", "Unexpected tag")
+            check(meta["publishConfig"]["tag"] == "latest", "Unexpected tag")
             if name == "subqcl":
                 check(meta == MAIN and path.stat().st_size < 50000, "Oversized or stale launcher")
                 expected = ["package.json","bin/subqcl.cjs","bin/native-integrity.json","README.md","skill/SKILL.md"]
@@ -82,7 +82,7 @@ def run_tests(packages, tmp):
             suffix = f"/{name}/-/{tar.name}"
             if path == "/"+name:
                 dist = {"tarball": registry+suffix, "integrity": integrity}
-                data = json.dumps({"name":name, "dist-tags":{"beta":VERSION},
+                data = json.dumps({"name":name, "dist-tags":{"latest":VERSION},
                                    "versions":{VERSION:{**meta,"dist":dist}}}).encode()
                 mime = "application/json"
             elif path == suffix:
@@ -125,14 +125,14 @@ def run_tests(packages, tmp):
                 fresh(target)
                 system, cpu = target.split("-")
                 prefix = tmp/target
-                run("npm","install","--global","--prefix",prefix,"--os="+system,"--cpu="+cpu,"subqcl@beta")
+                run("npm","install","--global","--prefix",prefix,"--os="+system,"--cpu="+cpu,"subqcl@latest")
                 chosen = "subqcl-"+target
                 check(sorted(downloaded) == ["subqcl",chosen], f"{target} fetched {downloaded}")
                 print(target, "tarball bytes", sum(packages[n][1].stat().st_size for n in downloaded))
             fresh("npx")
-            check(run("npx","--yes","subqcl@beta","--version") == VERSION, "npx failed")
+            check(run("npx","--yes","subqcl@latest","--version") == VERSION, "npx failed")
             check(sorted(downloaded) == ["subqcl","subqcl-"+host], "Unexpected npx downloads")
-            check(json.loads(run("npx","--yes","subqcl@beta","status"))["state"] == "not_authorized","npx status")
+            check(json.loads(run("npx","--yes","subqcl@latest","status"))["state"] == "not_authorized","npx status")
             cli = tmp/host/"bin/subqcl"
             check(run(cli,"--version")==VERSION,"npm version")
             info=json.loads(run(cli,"--help"))
@@ -145,7 +145,7 @@ def run_tests(packages, tmp):
             for host_client in ("codex","claude","workbuddy","gemini","cursor","opencode","codex-desktop","claude-desktop","vscode","openclaw","windsurf","qoder-cli","codebuddy-cli"):
                 installed=json.loads(run(cli,"install","--client",host_client))
                 check(installed.get("changed") and installed["session_tools"]=="unknown", "host state was overstated")
-                check(json.loads(run(cli,"mcp","check","--client",host_client))["tools"]==43,"MCP discovery")
+                check(json.loads(run(cli,"mcp","check","--client",host_client))["tools"]==44,"MCP discovery")
                 check(not json.loads(run(cli,"install","--client",host_client))["changed"],"installer not idempotent")
                 check(json.loads(run(cli,"rollback","--id",installed["backup_id"]))["state"]=="restored","rollback")
             print("Thirteen client profiles installed, probed and rolled back")
@@ -169,7 +169,7 @@ def run_tests(packages, tmp):
                         reply = json.loads(proc.stdout.readline())
                         check(reply.get("id")==message["id"] and "result" in reply, "MCP handshake failed")
                     names = {tool["name"] for tool in reply["result"]["tools"]}
-                    check({"login_start","login_resume","usage","status","me","model_capabilities","gateway_check","gateway_status","gateway_diagnose","gateway_probe","gateway_rotate"} <= names, "MCP tools missing")
+                    check({"login_start","login_resume","usage","status","me","model_capabilities","gateway_check","gateway_status","gateway_diagnose","gateway_probe","gateway_rotate","model_probe"} <= names, "MCP tools missing")
                     print("MCP tools",len(names))
                     proc.stdin.close()
                     check(proc.wait(timeout=10)==0, "MCP failed on EOF")
@@ -190,7 +190,7 @@ def run_tests(packages, tmp):
             project = tmp/"omit"
             project.mkdir()
             (project/"package.json").write_text('{"name":"omit-test","private":true}')
-            run("npm","install","--prefix",project,"--omit=optional","subqcl@beta")
+            run("npm","install","--prefix",project,"--omit=optional","subqcl@latest")
             run(project/"node_modules/.bin/subqcl","--help",error="native_package_missing")
             check(downloaded==["subqcl"],"Unexpected native fetch with --omit=optional")
             print("Global CLI, npx, missing dependency, version and digest tests passed")

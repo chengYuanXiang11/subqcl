@@ -78,6 +78,8 @@ func (a app) help(name string, s command) result {
 		keys = []string{"search"}
 	case "update_notice":
 		keys = []string{"action"}
+	case "model_probe":
+		keys = []string{"models"}
 	case "model_compare":
 		keys = []string{"input_tokens", "output_tokens", "runs"}
 	case "key_configure":
@@ -93,7 +95,7 @@ func (a app) help(name string, s command) result {
 	case "records", "export":
 		keys = []string{"start", "end"}
 	}
-	values := map[string]string{"action": "check", "input_tokens": "100000", "output_tokens": "20000", "runs": "1", "model": "glm-5.3", "search": "glm-5.3", "page": "1", "target": "codex", "kind": "breakdown", "group_by": "model", "start": "2026-01-01T00:00:00+08:00", "end": "2026-02-01T00:00:00+08:00", "billing_type": "balance", "prompt": "OK"}
+	values := map[string]string{"models": "glm-5.3", "action": "check", "input_tokens": "100000", "output_tokens": "20000", "runs": "1", "model": "glm-5.3", "search": "glm-5.3", "page": "1", "target": "codex", "kind": "breakdown", "group_by": "model", "start": "2026-01-01T00:00:00+08:00", "end": "2026-02-01T00:00:00+08:00", "billing_type": "balance", "prompt": "OK"}
 	ex := result{}
 	line := a.cli() + " " + name
 	for _, k := range keys {
@@ -140,5 +142,5 @@ func (a app) reference() result {
 		d["inputSchema"] = commandSchema(s)
 		docs[name] = d
 	}
-	return result{"version": version, "site": a.site, "commands": docs, "aliases": result{"models offers": "model_offers"}}
+	return result{"version": version, "site": a.site, "commands": docs, "aliases": result{"models offers": "model_offers", "models probe": "model_probe", "models compare": "model_compare"}}
 }

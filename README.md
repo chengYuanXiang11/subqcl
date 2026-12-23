@@ -1,6 +1,6 @@
-# subqcl 0.10.2-beta.0 · TOK
+# subqcl 0.11.0 · TOK
 
-面向个人账号的本地 CLI 与 stdio MCP。默认连接 https://tok.my 。需配套的 0.10.2 服务端。npm 需要 Node.js 18 或以上。原生包未签名，发行清单提供 SHA-256 供核对完整性。
+面向个人账号的本地 CLI 与 stdio MCP。默认连接 https://tok.my 。需配套的 0.11.0 服务端。npm 需要 Node.js 18 或以上。原生包未签名，发行清单提供 SHA-256 供核对完整性。
 
 [安装与连接](./INSTALL.md) · [English](./INSTALL.en.md) · [设备管理](https://tok.my/ai-integration)
 
@@ -9,12 +9,12 @@ main 分支包含候选代码，发布进度请查看 [GitHub Releases](https://
 ## 从终端开始
 
 ```sh
-npm install -g subqcl@0.10.2-beta.0 --include=optional --ignore-scripts
+npm install -g subqcl@0.11.0 --include=optional --ignore-scripts
 subqcl --help
 subqcl status
 ```
 
-使用 `subqcl install --client <client>` 安装 Skill、配套参考文件和本地 MCP。已有连接直接复用。终端用户需要登录时使用 `subqcl login --wait`，AI 对话中用 `subqcl setup --client <client>` 一次安装并连接。收到配对信息立即展示并结束本轮。确认后下次只读查询自动接续。`login --resume` 只检查一次。远程 MCP 独立授权，不提供本机配置功能。
+旧测试版只查询原测试通道，首次切换请运行上面的指定版本安装命令。使用 `subqcl install --client <client>` 安装 Skill、配套参考文件和本地 MCP。已有连接直接复用。终端用户需要登录时使用 `subqcl login --wait`，AI 对话中用 `subqcl setup --client <client>` 一次安装并连接。收到配对信息立即展示并结束本轮。确认后下次只读查询自动接续。`login --resume` 只检查一次。远程 MCP 独立授权，不提供本机配置功能。
 
 ## 站点与客户端
 
@@ -63,7 +63,7 @@ subqcl ccswitch import --target claude --key-id 42 --model YOUR_MODEL_ID --dry-r
 
 ## 更新提醒
 
-已授权的常规查询每天最多后台检查一次 npm beta。检查不携带 TOK 账号或密钥，不等待网络返回。CLI 和本地 MCP 按站点共享提醒记录。发现新版后在一次成功查询中返回 meta.update，若本次结果先返回则下次提示。没有新版或检查失败时保持静默。不会自动安装。
+已授权的常规查询每天最多后台检查一次 npm latest。检查不携带 TOK 账号或密钥，不等待网络返回。CLI 和本地 MCP 按站点共享提醒记录。发现新版后在一次成功查询中返回 meta.update，若本次结果先返回则下次提示。没有新版或检查失败时保持静默。不会自动安装。
 
 - `subqcl update --check --client workbuddy` 主动检查版本和当前安装。
 - `subqcl update --later` 七天后再提醒，`subqcl update --skip` 跳过本版。
@@ -71,3 +71,11 @@ subqcl ccswitch import --target claude --key-id 42 --model YOUR_MODEL_ID --dry-r
 - 远程 MCP 由站点维护。仅有远程 OAuth 时不会检查或安装本机程序。
 
 用 `subqcl gateway status` 查看恢复点，用 `subqcl rollback --id <backup_id>` 离线回退。卸载前可先撤销设备、恢复配置，再用 `npm uninstall -g subqcl --ignore-scripts`。原生包由 release.sh 构建，npm 流程见 npm/BUILD.md。
+
+## 批量探测
+
+用 `subqcl models probe` 预览可见的文本模型。通过 `--key-id 123` 或 `--models ID1,ID2` 缩小范围。先核对密钥、模型、协议、次数、估价和跳过项。每次最多 64 个组合。非文本模型、协议不支持、缺少报价或单次预估超过 0.01 美元时跳过。
+
+本人开启付费调用并确认清单后，执行 `subqcl models probe --confirm PLAN_ID`。确认仅适用于当前设备和该计划，最长 30 分钟。每个组合最多发一次固定短请求，按实际用量结算。超时、空回复及中断都不能判定为通过，不要自动重试。
+
+排障只使用 `subqcl gateway status` 和 `subqcl gateway diagnose`。不要展示配置文件、备份和环境变量。

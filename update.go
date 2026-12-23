@@ -15,18 +15,18 @@ import (
 	"time"
 )
 
-// Select only explicit beta builds. Never let a stale dist-tag downgrade
+// Select only stable releases. Never let a stale dist-tag downgrade
 // an installed client, and never execute package lifecycle scripts.
-const packageVersion = version + "-beta.0"
+const packageVersion = version
 
-var betaPattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,7})\.(0|[1-9][0-9]{0,7})\.(0|[1-9][0-9]{0,7})-beta\.(0|[1-9][0-9]{0,7})$`)
+var releasePattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,7})\.(0|[1-9][0-9]{0,7})\.(0|[1-9][0-9]{0,7})$`)
 
-func compareBeta(next string) (int, error) {
-	x, y := betaPattern.FindStringSubmatch(next), betaPattern.FindStringSubmatch(packageVersion)
+func compareRelease(next string) (int, error) {
+	x, y := releasePattern.FindStringSubmatch(next), releasePattern.FindStringSubmatch(packageVersion)
 	if x == nil || y == nil {
 		return 0, protocol
 	}
-	for i := 1; i <= 4; i++ {
+	for i := 1; i <= 3; i++ {
 		n, _ := strconv.Atoi(x[i])
 		current, _ := strconv.Atoi(y[i])
 		if n != current {
@@ -82,12 +82,12 @@ func (a app) update(args []string) (result, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	lookup, end := context.WithTimeout(ctx, 10*time.Second)
-	remote, topics, e := readBeta(lookup, &http.Client{})
+	remote, topics, e := readLatest(lookup, &http.Client{})
 	end()
 	if e != nil {
 		return nil, problem("update_check_failed")
 	}
-	diff, e := compareBeta(remote)
+	diff, e := compareRelease(remote)
 	if e != nil {
 		return nil, e
 	}
