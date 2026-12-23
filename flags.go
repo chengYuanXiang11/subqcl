@@ -114,6 +114,11 @@ func (a app) help(name string, s command) result {
 		line += " --" + strings.ReplaceAll(k, "_", "-") + " " + v
 	}
 	out["flags"] = line
+	if name == "billing_export" {
+		// Waiting is a CLI option, never an MCP or API request field.
+		out["wait_command"] = line + " --wait"
+		out["resume_command"] = a.cli() + " billing export --export-id <export_id> --wait"
+	}
 	out["syntax"] = a.cli() + " " + name + " '<JSON object>'"
 	if out["example"] == nil {
 		out["example"] = ex

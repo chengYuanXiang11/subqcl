@@ -44,3 +44,31 @@ func TestFlagsJSONAndHelp(t *testing.T) {
 		t.Fatal(string(b))
 	}
 }
+
+func TestBillingExportWaitExamples(t *testing.T) {
+	for _, site := range []string{productionSite, developmentSite, previewSite} {
+		a := app{site: site}
+		help, err := a.run([]string{"billing", "export", "--help"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, field := range []string{"wait_command", "resume_command"} {
+			line, _ := help[field].(string)
+			if !strings.HasPrefix(line, a.cli()+" ") || !strings.HasSuffix(line, " --wait") {
+				t.Fatal(site, field, line)
+			}
+			got, args, err := selectSite(strings.Fields(line)[1:])
+			if err != nil || got != site {
+				t.Fatal(got, err)
+			}
+			args, err = normalizeCommands(args)
+			if err != nil || args[0] != "billing_export" {
+				t.Fatal(args, err)
+			}
+			body, err := commands[args[0]].arguments(args[1 : len(args)-1])
+			if err != nil || (field == "resume_command" && (len(body) != 1 || body["export_id"] == nil)) {
+				t.Fatal(body, err)
+			}
+		}
+	}
+}

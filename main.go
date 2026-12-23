@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const version = "0.10.0"
+const version = "0.10.1"
 
 // Default site for the standalone client. Never take a credential destination from a project,
 // an environment variable or the server's token response.

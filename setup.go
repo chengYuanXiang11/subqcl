@@ -25,21 +25,35 @@ var skillSource []byte
 var skillAssets embed.FS
 
 // Only replace byte-identical references shipped with a previous release.
-var priorReferences = map[string]string{
-	"references/models.md":  "e483f59f387e9ca638d15a4f948f52be399c05fe98833f4a19a46a71033fef53",
-	"references/billing.md": "df6c9040c3417ded59596b38ee580e86f86d50823e3f3ce9f312b9981782f3ac",
-	"references/gateway.md": "7335effcb1564798021bf24af1054063a7a4f52fee878d6d9648f9ebeef4d39f",
-	"clients/codex.md":      "d96bbfe52d7a4de5b3e54bce7dc47643d9431e3ccb7e688ebfe860db9489b87b",
-}
-
-// Known content from the immediately preceding assistant packages.
-var priorAssistantRefs = map[string]string{
-	"references/account.md":      "87d458a3519fa82fd4ee33dafee020ace39b6b9812107e0d3b517b42c6500228",
-	"references/presentation.md": "264db19b135e87e3545dbe4fd635df2b5740bde810fa66ae87b9f8ba41b19cfb",
-	"references/models.md":       "6a26d803bb213b9f30bb5b1d9089d3691bda679eb541f61a88c065f483a25f4a",
-	"references/billing.md":      "5d37c993013048388ecf2038a416a18efdb6cdf1ac9b1711c20190b6dc687dfd",
-	"references/gateway.md":      "6ffb82e762c319904adfb032d024bf689142ce1b6eeb14c7df039c5fff6b019e",
-	"references/diagnosis.md":    "3a98e57e17a96608319997f0840d8332564e23869ae2b37b875d4605900de122",
+var priorReferences = map[string][]string{
+	"clients/codex.md": {
+		"d96bbfe52d7a4de5b3e54bce7dc47643d9431e3ccb7e688ebfe860db9489b87b",
+	},
+	"references/account.md": {
+		"87d458a3519fa82fd4ee33dafee020ace39b6b9812107e0d3b517b42c6500228",
+	},
+	"references/billing.md": {
+		"df6c9040c3417ded59596b38ee580e86f86d50823e3f3ce9f312b9981782f3ac",
+		"5d37c993013048388ecf2038a416a18efdb6cdf1ac9b1711c20190b6dc687dfd",
+		"68d8095d1fbf48de5222ef9e23c7630a7932097b70193cfc52b6eb9bd3e993aa",
+	},
+	"references/diagnosis.md": {
+		"3a98e57e17a96608319997f0840d8332564e23869ae2b37b875d4605900de122",
+	},
+	"references/gateway.md": {
+		"7335effcb1564798021bf24af1054063a7a4f52fee878d6d9648f9ebeef4d39f",
+		"6ffb82e762c319904adfb032d024bf689142ce1b6eeb14c7df039c5fff6b019e",
+		"d2fa922ea8a13de89d64132a0feedf82c56eef83631fbd0f68caa66d6ce1d056",
+	},
+	"references/models.md": {
+		"e483f59f387e9ca638d15a4f948f52be399c05fe98833f4a19a46a71033fef53",
+		"6a26d803bb213b9f30bb5b1d9089d3691bda679eb541f61a88c065f483a25f4a",
+		"ae64a333f830e038791da7bfac44775cb9a700da3eafcb1328a1a17e1777af46",
+	},
+	"references/presentation.md": {
+		"264db19b135e87e3545dbe4fd635df2b5740bde810fa66ae87b9f8ba41b19cfb",
+		"e880246d1c639b9ae1d4225a5a03ff932e308535494eaf9b631b7dc94e372933",
+	},
 }
 
 // Custom references are never silently overwritten.
@@ -66,7 +80,7 @@ func skillReferences(home, root string, readOnly bool) ([]change, error) {
 			if bytes.Equal(data, b) {
 				continue
 			}
-			if path := dir + "/" + entry.Name(); st != nil && priorReferences[path] != digest(b) && priorAssistantRefs[path] != digest(b) {
+			if path := dir + "/" + entry.Name(); st != nil && !slices.Contains(priorReferences[path], digest(b)) {
 				return nil, configConflict
 			}
 			changes = append(changes, change{path, st, b, data})
@@ -78,7 +92,8 @@ func skillReferences(home, root string, readOnly bool) ([]change, error) {
 // Previous signed-off release contents. Local edits are never replaced.
 func knownSkill(b []byte) bool {
 	switch digest(b) {
-	case "b4c69b61e0c3c4a551892798699fdb9c6db5f6ad8fb8ba26ad16a6474eeb9091",
+	case "f0f5b87c3b947ef45f5c5b6325df3cea9c511b8ea4aeb64c227c0329dfa830b7",
+		"b4c69b61e0c3c4a551892798699fdb9c6db5f6ad8fb8ba26ad16a6474eeb9091",
 		"f67fbb4498728b9587368a85fe0f5bcefed0203914974491a3de7ac75f2883c8",
 		"0b18a496d3dd6044d31c262d2fb47bd5f409ca095ee7a66e1c648c0806a7d662",
 		"ed4b75c4b8edebf1fc7956000e3b31b9c159630595ac375c06d43cb8ebc7c691",

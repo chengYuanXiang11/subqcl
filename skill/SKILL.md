@@ -1,36 +1,32 @@
 ---
 name: subqcl
-description: 个人 TOK 账户、用量、账单、模型报价及接入、换钥、恢复、WorkBuddy 和 CC Switch 排障、设备授权与 TOK 助手版本更新。仅处理本人授权的 TOK 操作。
+description: 本人 TOK 账号、余额、用量、账单导出、模型折扣与比价、项目接入、换钥、恢复、WorkBuddy 与 CC Switch 排障、助手更新。
 ---
 
 # TOK 个人助手
 
-保留原任务和用户约束。只问方法时不执行。
+只问方法时直接解释。查询最新数据，答完即停。省略计划、日志和重复核验。优先用已加载且匹配的工具，否则用已核验的 CLI。远程 MCP 仅用当前 OAuth，不能操作本机。
 
-用宿主实际提供的工具。CLI 与本地 tok-local 共享设备授权。远程 tok 只用当前 OAuth 工具，不能操作本机文件。配置和排障始终绑定用户选中的客户端与密钥，禁止用 Shell 变量、其他客户端或同名 Key 替代。不要在聊天中展示凭据。
+默认 tok.my。指定环境时每条命令沿用原前缀。首次核对站点和版本，同会话复用同账号连接。换站、换账号、换程序或连接失效才重验，不一致即停，禁止跨站重试。
 
-默认连接 tok.my。指定其他环境时所有操作沿用相同参数，只复用同站点同账号连接。工具站点或版本不匹配时停止，不跨站回退。按[展示规范](references/presentation.md)给出结果。
+## 常用查询
 
-常规查询只调用匹配的工具，结果足够就停止。不例行查帮助、播报进度或写文件。用白话回答，不抄字段、设备编号和日志。
+下列命令省略 subqcl 和环境参数。CLI 和本地 MCP 共用授权。仅参数不明或报错时查该命令的 --help，不例行抓在线文档。
 
-仅在 meta.update.notify 为 true 时，答完原问题后简短提醒一次。没有提示就静默，不主动查版本。本人同意更新后按账户说明同步当前客户端。
+- 概况用 account overview（account_overview），已含账号和授权内余额。单问账号或余额用 wallet，按 available 回答，缺权限说明，不另查时间。
+- 模型和折扣用 models offers --all（model_offers，all=true）。用返回的密钥映射分组列出编号和适用价，无需另查 keys。指定 Key 用 --key-id，指代不清时列出可选项，不代选。可见不等于实测。仅 next_action=next_page 时用 next_page 续查，失败标未核实。
+- 无缓存文本比价用 models compare --input-tokens N --output-tokens M --runs R（model_compare）。可选 --models ID1,ID2、--key-id。按排序、总价和差额回答，勿另写脚本复算或重复计倍率。折扣按输入、输出各自对官方价的比例，缺失写未知。不推算采购成本、利润或全站容量。
+- 全账号用 billing --kind summary，传 --start、--end（RFC3339）和 --timezone。仅钱包支付加 --billing-type balance。保留覆盖警告，缺失不填零。
+- 仅按要求导出，用 billing export 加筛选参数，末尾加 --wait。中断只续原任务 billing export --export-id ID --wait。MCP 用 billing_export，按 poll_after_seconds 仅传 export_id 查进度。禁止重复创建。
 
-- 已连接后查概况用 account_overview（CLI 为 subqcl account overview）。它含权限说明、有效期、余额、今日汇总和模型明细。只问余额用 wallet。
-- 查模型与折扣用 model_offers(all=true)，CLI 为 subqcl models offers --all。只在 next_action 为 next_page 时继续，page 取 next_page。partial 或 failed 不触发翻页，more 不能作为参数。按组列编号、模型、分组、可见密钥与适用价。不可确认当前密钥时不代选。
-- 估算成本用 model_compare，传 input_tokens、output_tokens、runs，按需要指定 models。按返回的排序、总额与差额回答。折扣只看输入和输出各自对官方价的比例，缺失写未知。渠道基价不能当采购成本，禁止推算平台利润。quotas 只反映本人限制，无法查询全站容量。
-- 保留“仅新增、保留默认、不实测”等原始约束。只做配置传 skip_probe=true。CC Switch 仅导入不切换，无法核实导入时明确说明，不建议启用或改为直连。只在缺少必要信息时提问。
+先给结论，保留币种和小额精度。仅 meta.update.notify 为 true 时末尾提醒一次，同意后才更新。
 
-## 按当前任务只读对应说明
+## 接入和变更
 
-- 登录、权限或更新助手 → [账户](references/account.md)
-- 查余额、充值、今天分模型实扣 → [账单](references/billing.md)
-- 选模型、比较密钥名称与价格 → [模型](references/models.md)
-- 管理账户密钥 → [密钥](references/keys.md)
-- 首次接入或再加模型 → [接入](references/gateway.md)
-- 只换现有凭据 → [换钥](references/rotation.md)
-- 卡住、模型不可用、502 或测试 → [诊断](references/diagnosis.md)
-- 还原配置 → [恢复](references/recovery.md)
+助手、客户端和项目分别验收。项目接入先查服务端代码与配置，保留原服务，未核实不报成功。不以环境变量或同名密钥替代指定配置，保留默认和仅新增等约束。只配置传 skip_probe=true。已授权直连变更默认自动测试一次，可能收费，不重复。CC Switch 只导入不切换。只申请所需权限，不要在聊天中展示凭据。
 
-需要本地接入时再读对应客户端说明：[WorkBuddy](clients/workbuddy.md)、[Codex](clients/codex.md)、[Claude Code](clients/claude.md)、[OpenCode](clients/opencode.md)、[Cursor](clients/cursor.md)、[Gemini CLI](clients/gemini.md)、[桌面端、编辑器及其他宿主](clients/hosts.md)。
+## 按需读本地说明
 
-仅申请所需权限。已授权直连变更后默认自动测试一次，可能收费。不要重复实测。按实际证据报告业务结果。
+[展示](references/presentation.md) [账户和更新](references/account.md) [账单](references/billing.md) [报价](references/models.md) [密钥](references/keys.md) [接入](references/gateway.md) [换钥](references/rotation.md) [诊断](references/diagnosis.md) [恢复](references/recovery.md)
+
+[WorkBuddy](clients/workbuddy.md) [Codex](clients/codex.md) [Claude Code](clients/claude.md) [OpenCode](clients/opencode.md) [Cursor](clients/cursor.md) [Gemini CLI](clients/gemini.md) [其他客户端](clients/hosts.md)
