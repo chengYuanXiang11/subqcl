@@ -1,6 +1,6 @@
-# subqcl 0.8.0-beta.0 · TOK
+# subqcl 0.9.0-beta.0 · TOK
 
-面向个人账号的本地 CLI 与 stdio MCP。默认连接 https://tok.my 。需配套的 0.8.0 服务端。npm 需要 Node.js 18 或以上。原生包未签名，发行清单提供 SHA-256 供核对完整性。
+面向个人账号的本地 CLI 与 stdio MCP。默认连接 https://tok.my 。需配套的 0.9.0 服务端。npm 需要 Node.js 18 或以上。原生包未签名，发行清单提供 SHA-256 供核对完整性。
 
 [安装与连接](./INSTALL.md) · [English](./INSTALL.en.md) · [设备管理](https://tok.my/ai-integration)
 
@@ -9,7 +9,7 @@ main 分支包含候选代码，发布进度请查看 [GitHub Releases](https://
 ## 从终端开始
 
 ```sh
-npm install -g subqcl@0.8.0-beta.0 --include=optional --ignore-scripts
+npm install -g subqcl@0.9.0-beta.0 --include=optional --ignore-scripts
 subqcl --help
 subqcl status
 ```

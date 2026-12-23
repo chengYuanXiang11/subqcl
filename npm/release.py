@@ -55,6 +55,16 @@ def site_bundle():
     files = {"docs/" + f: ROOT / f for f in ("INSTALL.md", "INSTALL.en.md")}
     for file in (ROOT / "skill").rglob("*.md"):
         files["skills/subqcl/" + file.relative_to(ROOT / "skill").as_posix()] = file
+    cli = subprocess.check_output(["go", "run", ".", "docs", "--json"], cwd=ROOT)
+    require(json.loads(cli)["version"] == CORE, "CLI reference version mismatch")
+    import io
+    skill_zip = io.BytesIO()
+    with ZipFile(skill_zip, "w") as kit:
+        for name, path in sorted(files.items()):
+            if name.startswith("skills/subqcl/"):
+                kit.writestr(ZipInfo(name.removeprefix("skills/")), path.read_bytes())
+        for doc in ("INSTALL.md", "INSTALL.en.md"):
+            kit.writestr(ZipInfo(doc), (ROOT / doc).read_bytes())
     manifest = json.loads((NATIVE / "manifest.json").read_text())
     require(manifest["version"] == CORE and len(manifest["files"]) == 5, "Native manifest mismatch")
     for row in manifest["files"]:
@@ -66,6 +76,8 @@ def site_bundle():
         files["downloads/subqcl/" + file] = NATIVE / file
     with ZipFile(SITE, "w") as archive:
         archive.writestr(ZipInfo("version.txt"), VERSION)
+        archive.writestr(ZipInfo("docs/cli.json"), cli)
+        archive.writestr(ZipInfo("downloads/subqcl/tok-agent.zip"), skill_zip.getvalue())
         for key, path in sorted(files.items()):
             archive.writestr(ZipInfo(key), path.read_bytes())
     print(SITE.name, hashlib.sha256(SITE.read_bytes()).hexdigest())

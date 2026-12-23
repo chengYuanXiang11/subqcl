@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const version = "0.8.0"
+const version = "0.9.0"
 
 // Default site for the standalone client. Never take a credential destination from a project,
 // an environment variable or the server's token response.
@@ -118,7 +118,7 @@ func (a app) send(req *http.Request, out any) error {
 		}
 		if json.Unmarshal(raw, &fail) == nil {
 			switch fail.Error {
-			case "key_module_required", "operation_limit", "test_not_available", "configuration_changed", "probe_budget_exceeded", "gateway_timeout", "gateway_invalid_request", "protocol_mismatch", "model_unavailable", "protocol_unverified", "capabilities_unavailable", "key_disabled", "key_expired", "key_quota_exhausted", "key_rejected", "ip_restricted", "insufficient_balance", "subscription_expired", "group_unavailable", "gateway_forbidden", "gateway_unavailable", "invalid_model_list", "pricing_unavailable", "operation_failed", "invalid_request", "admin_required", "target_unavailable", "unknown_action", "authorization_pending", "slow_down", "access_denied", "expired_token", "access_expired", "insufficient_scope", invalid, "verification_unavailable":
+			case "export_not_found", "export_expired", "key_module_required", "operation_limit", "test_not_available", "configuration_changed", "probe_budget_exceeded", "gateway_timeout", "gateway_invalid_request", "protocol_mismatch", "model_unavailable", "protocol_unverified", "capabilities_unavailable", "key_disabled", "key_expired", "key_quota_exhausted", "key_rejected", "ip_restricted", "insufficient_balance", "subscription_expired", "group_unavailable", "gateway_forbidden", "gateway_unavailable", "invalid_model_list", "pricing_unavailable", "operation_failed", "invalid_request", "admin_required", "target_unavailable", "unknown_action", "authorization_pending", "slow_down", "access_denied", "expired_token", "access_expired", "insufficient_scope", invalid, "verification_unavailable":
 				return fail.Error
 			}
 		}
@@ -351,6 +351,12 @@ func (a app) query(action string, s session) (result, error) {
 
 func (a app) run(args []string) (out result, err error) {
 	const bad = problem("invalid_arguments")
+	if len(args) == 2 && args[0] == "docs" && args[1] == "--json" {
+		return a.reference(), nil
+	}
+	if len(args) >= 2 && args[0] == "models" && args[1] == "offers" {
+		args = append([]string{"model_offers"}, args[2:]...)
+	}
 	if len(args) > 0 {
 		switch args[0] {
 		case "install", "setup", "skills", "mcp", "update":
@@ -373,10 +379,22 @@ func (a app) run(args []string) (out result, err error) {
 		}
 		if args[0] == "gateway" {
 			if len(args) >= 4 && args[len(args)-1] == "--wait" && (args[1] == "connect" || args[1] == "rotate" || args[1] == "probe") {
-				if a.loginProgress == nil || len(args) > 5 {
+				if a.loginProgress == nil || len(args) > 5 && !strings.HasPrefix(args[2], "--") {
 					return nil, bad
 				}
 				return a.runWithModuleWait(args[:len(args)-1])
+			}
+			if len(args) > 2 && strings.HasPrefix(args[2], "--") && (args[1] == "connect" || args[1] == "check" || args[1] == "verify" || args[1] == "rotate") {
+				spec := commands["gateway_check"]
+				if args[1] == "rotate" {
+					spec = commands["gateway_rotate"]
+				}
+				parsed, e := spec.arguments(args[2:])
+				if e != nil {
+					return nil, e
+				}
+				raw, _ := json.Marshal(parsed)
+				args = []string{"gateway", args[1], string(raw)}
 			}
 			if len(args) == 3 && args[1] == "rotate" {
 				return a.run([]string{"gateway_rotate", args[2]})
@@ -444,7 +462,7 @@ func (a app) run(args []string) (out result, err error) {
 		if !ok {
 			return nil, bad
 		}
-		return spec.help(args[0]), nil
+		return a.help(args[0], spec), nil
 	}
 	if len(args) == 0 || args[0] == "--help" {
 		return result{"commands": commandNames(), "site": a.site, "version": version, "help": "subqcl [--env prod|dev|pre] <command> --help", "default_site": productionSite, "local_mcp": a.mcpName()}, nil
@@ -484,15 +502,8 @@ func (a app) run(args []string) (out result, err error) {
 	}
 	var input result
 	if known {
-		if len(args) > 2 {
-			return nil, bad
-		}
-		raw := "{}"
-		if len(args) == 2 {
-			raw = args[1]
-		}
 		var err error
-		input, err = spec.parse([]byte(raw))
+		input, err = spec.arguments(args[1:])
 		if err != nil {
 			return nil, err
 		}
@@ -616,7 +627,8 @@ func (a app) run(args []string) (out result, err error) {
 	}
 	return a.query(action, s)
 }
-func main() {
+func main() { runCLI(nil) }
+func runCLI(switchLookup func() string) {
 	home, e := os.UserHomeDir()
 	if e != nil || !filepath.IsAbs(home) {
 		fmt.Fprintln(os.Stderr, `{"error":"private_store_unavailable"}`)
@@ -627,7 +639,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, `{"error":"invalid_environment","usage":"subqcl [--env prod|dev|pre] <command>"}`)
 		os.Exit(1)
 	}
-	a := app{site: site, dir: stateDir(home, site), client: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	a := app{switchLookup: switchLookup, site: site, dir: stateDir(home, site), client: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	if len(args) == 1 && args[0] == "mcp" {
 		if e := a.serve(); e != nil {
 			fmt.Fprintln(os.Stderr, "mcp stopped")
@@ -646,7 +658,11 @@ func main() {
 	}
 	out, err := a.run(args)
 	if err != nil {
-		json.NewEncoder(os.Stderr).Encode(a.commandError(args[0], err))
+		name := args[0]
+		if len(args) >= 2 && name == "models" && args[1] == "offers" {
+			name = "model_offers"
+		}
+		json.NewEncoder(os.Stderr).Encode(a.commandError(name, err))
 		os.Exit(1)
 	}
 	json.NewEncoder(os.Stdout).Encode(out)

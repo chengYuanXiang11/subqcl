@@ -298,6 +298,8 @@ func TestMCPStdioMatrix(t *testing.T) {
 		{"billing", `{}`, `{"source":"billing"}`},
 		{"quotas", `{}`, `{"source":"quotas"}`},
 		{"subscriptions", `{}`, `{"source":"subscriptions"}`},
+		{"model_offers", `{}`, `{"offers":[]}`},
+		{"billing_export", `{"export_id":"example"}`, `{"status":"pending"}`},
 		{"available_models", `{}`, `{"source":"available_models"}`},
 		{"diagnose", `{"key_id": 55}`, `{"source":"diagnose"}`},
 		{"pricing", `{"search": "demo"}`, `{"source":"pricing"}`},

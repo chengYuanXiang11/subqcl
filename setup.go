@@ -24,6 +24,14 @@ var skillSource []byte
 //go:embed skill/references/*.md skill/clients/*.md
 var skillAssets embed.FS
 
+// Only replace byte-identical references shipped with a previous release.
+var priorReferences = map[string]string{
+	"references/models.md":  "e483f59f387e9ca638d15a4f948f52be399c05fe98833f4a19a46a71033fef53",
+	"references/billing.md": "df6c9040c3417ded59596b38ee580e86f86d50823e3f3ce9f312b9981782f3ac",
+	"references/gateway.md": "7335effcb1564798021bf24af1054063a7a4f52fee878d6d9648f9ebeef4d39f",
+	"clients/codex.md":      "d96bbfe52d7a4de5b3e54bce7dc47643d9431e3ccb7e688ebfe860db9489b87b",
+}
+
 // A custom reference is never silently overwritten. Recover every managed
 // file along with the entry document and the client registration.
 func skillReferences(home, root string, readOnly bool) ([]change, error) {
@@ -49,7 +57,7 @@ func skillReferences(home, root string, readOnly bool) ([]change, error) {
 			if bytes.Equal(data, b) {
 				continue
 			}
-			if st != nil && !(dir == "clients" && entry.Name() == "codex.md" && digest(b) == "d96bbfe52d7a4de5b3e54bce7dc47643d9431e3ccb7e688ebfe860db9489b87b") {
+			if st != nil && priorReferences[dir+"/"+entry.Name()] != digest(b) {
 				return nil, configConflict
 			}
 			changes = append(changes, change{path, st, b, data})
@@ -61,7 +69,8 @@ func skillReferences(home, root string, readOnly bool) ([]change, error) {
 // Previous signed-off release contents. Local edits are never replaced.
 func knownSkill(b []byte) bool {
 	switch digest(b) {
-	case "ed4b75c4b8edebf1fc7956000e3b31b9c159630595ac375c06d43cb8ebc7c691",
+	case "0b18a496d3dd6044d31c262d2fb47bd5f409ca095ee7a66e1c648c0806a7d662",
+		"ed4b75c4b8edebf1fc7956000e3b31b9c159630595ac375c06d43cb8ebc7c691",
 		"36286690c667bed0faefafb202967ed2e64d470fd2ba348d0c2a8f4b704ceaa9",
 		"6ea6d861d5ef378540fe935de75317f3d94a55f234b545096f5ae755cc1ff216",
 		"28eb66eea3da312804ea3d0298c0b21fd6a054594d66c66e609684b687efc757",

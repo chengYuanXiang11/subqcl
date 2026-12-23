@@ -211,6 +211,10 @@ func (a app) gatewayCheck(in result, s *session) (result, error) {
 		}
 	}
 	if mode == "" {
+		if target == "project" {
+			out["credential_hint"] = "项目直连需要 TOK_API_KEY。只在本机或服务端配置，禁止粘贴到聊天。缺失时请到本站密钥页配置，不能用其他客户端的密钥代替。助手查询沿用设备授权。"
+			out["keys_url"] = a.site + "/keys"
+		}
 		out["state"] = "choose_method"
 		prefs, e := a.preferences()
 		if e != nil {

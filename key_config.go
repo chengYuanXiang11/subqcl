@@ -114,6 +114,9 @@ func (a app) useKey(op string, in result, s *session) (result, error) {
 			out["test_state"] = "unchanged"
 		case check["state"] != "gateway_visible" || backup == "":
 			out["test_state"] = "check_failed"
+		case in["skip_probe"] == true:
+			out["test_state"] = "skipped"
+			out["test"] = result{"reason": "user_requested_no_probe"}
 		default:
 			// Bind the test to the newly verified entry. No guessed key, fallback or replay.
 			verified, e := a.connectionFromSnapshot("gateway_probe", result{"target": target, "backup_id": backup, "operation_id": reply.Operation}, s)

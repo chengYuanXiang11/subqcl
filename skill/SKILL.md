@@ -11,6 +11,8 @@ description: 使用个人 TOK 查余额、用量、账单和模型价格，接�
 
 先核对站点和当前宿主，单独确认用户实际要配置的目标。默认连接 tok.my。明确指定其他环境时，所有命令（包括授权等待、备份与恢复）都沿用本次参数，只复用同站点同账号的连接。工具站点或版本不匹配时停止使用该工具，不跨站回退。按[展示规范](references/presentation.md)给出结果。
 
+常规查询先调用最匹配的一个工具，数据足够就直接答，不做无关预检、进度播报或重复验证。已连接时查账号及余额只用 wallet。查模型和折扣直接用 model_offers(compact=true)，CLI 用 subqcl models offers --compact。offer_groups 每组的 models 共用 quote 内的分组、价格和可见密钥，报价已计倍率。按组一行报模型、Key、折扣和单价，模型 ID 只列一次，连续编号可写完整首尾范围。折扣只看各档 input_ratio_to_official 和 output_ratio_to_official，缺失或 null 写未知。可见未实测、失败、缺价和分页各简述一次。需要详细规则才读下方参考。仅执行用户所问，不自行查账验证现价、写记忆或改项目。参数不明先看对应命令 --help 或 MCP inputSchema。错误只按明确提示纠正，不反复猜测。只做配置时传 skip_probe=true 跳过付费测试。
+
 ## 按当前任务只读对应说明
 
 - 登录、权限或缺少模块 → [账户](references/account.md)
@@ -24,4 +26,4 @@ description: 使用个人 TOK 查余额、用量、账单和模型价格，接�
 
 需要本地接入时再读对应客户端说明：[WorkBuddy](clients/workbuddy.md)、[Codex](clients/codex.md)、[Claude Code](clients/claude.md)、[OpenCode](clients/opencode.md)、[Cursor](clients/cursor.md)、[Gemini CLI](clients/gemini.md)、[桌面端、编辑器及其他宿主](clients/hosts.md)。
 
-模块权限由服务端判断。未授权时只补所需模块。已授权的本地直连新增、换钥会在实际改变后自动测试一次，可能收费。无需重复实测。工具成功返回不保证业务成功，按实际证据报告结果和未完成项。
+模块权限由服务端判断。未授权时只补所需模块。未要求跳过时，已授权的本地直连新增、换钥会在实际改变后自动测试一次，可能收费。无需重复实测。工具成功返回不保证业务成功，按实际证据报告结果和未完成项。

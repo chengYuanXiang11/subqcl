@@ -1,4 +1,4 @@
-# TOK 助手 0.8.0
+# TOK 助手 0.9.0
 
 保留原任务。安装仅连接助手，不切换模型、不改密钥、不调用付费模型。
 
@@ -6,7 +6,7 @@
 
 按接入指令核对站点。默认 https://tok.my。若指令明确指定环境，将相同参数放在下文每条 subqcl 命令的子命令前，使用该站点和相应的本地 MCP 名称。任何站点不一致都停止，不切换账号或回退到其他环境。复用同站点同账号的连接，已有远程 OAuth 走第 3 节。
 
-有本机命令时，用 subqcl --help 检查站点和版本。缺失或旧版本且用户要求安装时执行 `npm install -g subqcl@0.8.0-beta.0 --include=optional --ignore-scripts --registry=https://registry.npmjs.org/`。无 Node 时用本站 /downloads/subqcl/manifest.json 匹配平台并校验 SHA-256。不要降级。
+有本机命令时，用 subqcl --help 检查站点和版本。缺失或旧版本且用户要求安装时执行 `npm install -g subqcl@0.9.0-beta.0 --include=optional --ignore-scripts --registry=https://registry.npmjs.org/`。无 Node 时用本站 /downloads/subqcl/manifest.json 匹配平台并校验 SHA-256。不要降级。
 
 按 subqcl install --help 识别当前宿主，执行 subqcl install --client <client>。区分 codex 与 codex-desktop、claude 与 claude-desktop。其他宿主见 [客户端说明](/skills/subqcl/clients/hosts.md)。host_managed_mcp 时用 subqcl skills install --client codex 安装 Skill，再用宿主管理入口注册。核对本地 tok-local（指定站点时以 --help 返回为准）的 gateway_status.version 与 site。未加载时只用核实过的 CLI 继续，不能报告 MCP 已可用。
 
@@ -25,3 +25,8 @@
 ## 4. 完成原任务
 
 按[展示规范](/skills/subqcl/references/presentation.md)输出。只安装时不查询。按需用 wallet 查余额，缺权限时仅报告 balance 的可见字段。今日分模型消费使用 report、group_by=model 和 actual_cost 美元，usage 仅查合计。缺失数据注明原因。后续明确请求配置模型时按 [Skill](/skills/subqcl/SKILL.md) 操作。
+
+
+## 命令参考
+
+模型与折扣用 `subqcl models offers --compact`，可指定 --key-id 或 --search。支持 --search glm-5.3 或单个 JSON 对象。查 [命令参考](/docs/cli.json)、[MCP 工具](/docs/mcp.json) 和 [助手 API](/docs/openapi.json)。只下载 Skill 时从 tok-agent.zip 提取 subqcl 目录并保留所有引用，安装说明不会授予账户权限。

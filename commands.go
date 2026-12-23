@@ -29,7 +29,7 @@ var commands = map[string]command{
 	"gateway_probe": {"用户明确要求再次实测时使用。会产生费用。先查看配置或换钥的 test_state，未确认结果时不可补测或换 Key。", "!target backup_id", true, true},
 
 	"gateway_status": {"本机离线核对 TOK 直连配置、恢复点与 CC Switch 安装提示。文件匹配不代表已启用。", "", false, false},
-	"gateway_check":  {"留空 mode 查询当前目标可选方式。仅在 choices 中选择 direct、ccswitch 或 manual；未注册时先提供安装入口。指定模式后只读核对模型和协议。多把候选展示密钥名称和适用价，请本人选择，重名再附编号。", "!target mode key_id:int model", true, false},
+	"gateway_check":  {"留空 mode 查询当前目标可选方式。仅在 choices 中选择 direct、ccswitch 或 manual；未注册时先提供安装入口。指定模式后只读核对模型和协议。多把候选展示密钥名称和适用价，请本人选择，重名再附编号。", "!target mode key_id:int model skip_probe:boolean", true, false},
 	"login_start":    {"先在聊天中发出可点击的 verification_uri_complete、手动入口 verification_uri 和配对码 user_code、截止时间 expires_at。即使浏览器打不开，也请本人登录手动输入配对码并核对权限。工具输出不能替代消息。", "", false, true},
 	"login_resume":   {"仅在配对指引已即时发到聊天后调用一次。若消息可能延迟，先结束本轮，等本人回复网页已确认再恢复原申请。不代批，不索取验证码或回调地址。", "", false, true},
 	"status":         {"检查当前授权。", "", false, false},
@@ -37,14 +37,16 @@ var commands = map[string]command{
 	"balance":        {"本人余额（美元）。", "", false, false},
 	"usage":          {"今日总调用、Token 和实际费用。", "", false, false},
 	"revoke":         {"按用户要求撤销本机授权。", "", false, true},
-	"wallet":         {"钱包明细，含授信、冻结、欠款和可用额。余额与 Key 限额分开，禁重复减冻结。", "", true, false},
+	"wallet":         {"一次返回本人账号 ID、查询时间、授信、冻结、欠款和可用额。余额与 Key 限额分开，禁重复减冻结。", "", true, false},
 	"transactions":   {"分页查兑换及调账记录。和 redeem_history 同源，非全部消费，勿与订单重复相加。", "page:int type", true, false},
 	"redeem_history": {"本人兑换及调整历史，不返回兑换码。", "page:int type", true, false},
 	"recharges":      {"分页查询个人支付订单，按状态、订单类型筛选。付款与入账分开。", "page:int type status", true, false},
-	"billing":        {"网页消费账单。kind 选 summary、entries、breakdown。起止 RFC3339，默认近30日。按钱包、套餐区分。", "kind start end timezone group_by group_id:int model billing_type page:int", true, false},
+	"billing":        {"网页消费账单。kind 选 summary、entries、breakdown。起止 RFC3339，默认近30日。按钱包、套餐区分。", "kind start end timezone group_by group_id:int model billing_type page:int page_size:int cursor ungrouped:boolean", true, false},
 	"quotas":         {"平台配额、并发及速率限制。", "", true, false},
 	"subscriptions":  {"有效套餐、周期用量、上限和到期时间。", "", true, false},
 
+	"model_offers":     {"查全量模型与折扣请直接用 compact=true。按组简报 Key、价格和模型。官方比价缺失时折扣未知。仅按 more 翻页，不逐模型查询。", "search key_id:int page:int compact:boolean", true, false},
+	"billing_export":   {"本人授权后按账单筛选创建导出任务。查进度只传 export_id，不重复创建。", "start end timezone group_by group_id:int model billing_type ungrouped:boolean export_id", true, true},
 	"available_models": {"按精确模型 ID 搜索。选择时主显密钥名称和每百万 Token 实付单价，保留渠道、分组与价格条件；只有重名时补编号。翻完所有页再判断是否唯一。", "search page:int", true, false},
 	"diagnose":         {"按已配置的 key_id 和精确模型只读诊断。禁止凭密钥名、分组名或 Shell 变量换密钥；本机故障优先 gateway_diagnose。", "!key_id:int model", true, false},
 	"pricing":          {"按模型名称搜索本人模型广场价格、协议元数据、分组及个人倍率。", "!search", true, false},
@@ -53,9 +55,9 @@ var commands = map[string]command{
 	"keys":         {"列出本人密钥摘要，仅支持可选 page，每页 50 条。已有密钥可在本站 /keys 点「使用密钥」查看配置。此工具不返回明文。配置请用 key_configure，不要为查看而新建。", "page:int", true, false},
 	"groups":       {"列出本人可绑定分组。", "", true, false},
 
-	"gateway_rotate": {"只替换已有配置的凭据。保留模型和其他条目。传原 backup_id 以及本人选定的新 key_id，写入变化后自动做一次可能计费的测试。", "!target !backup_id !key_id:int", true, true},
+	"gateway_rotate": {"只替换已有配置的凭据。保留模型和其他条目。传原 backup_id 以及本人选定的新 key_id，默认变更后自动测试一次，可能收费。仅配置时传 skip_probe=true。", "!target !backup_id !key_id:int skip_probe:boolean", true, true},
 
-	"key_configure": {"用于新增本地直连，先核对 gateway_check。target 可为 workbuddy、claude、codex、codex-desktop、opencode、project、env。现有模型换钥用 gateway_rotate。客户端写入变化后自动测试一次，可能计费。", "!key_id:int target model", true, true},
+	"key_configure": {"用于新增本地直连，先核对 gateway_check。target 可为 workbuddy、claude、codex、codex-desktop、opencode、project、env。现有模型换钥用 gateway_rotate。默认变更后自动测试一次，可能收费。仅配置时传 skip_probe=true。", "!key_id:int target model skip_probe:boolean", true, true},
 	"key_create":    {"仅按明确要求创建本人密钥。quota 为美元上限。返回摘要，不返回明文。使用返回的 id 调用 key_configure，或到本站 /keys 点「使用密钥」。", "!name !group_id:int quota:number", true, true},
 
 	"key_update":    {"只修改账户密钥的名称、分组、状态、额度。本地配置换钥用 gateway_rotate。", "!key_id:int name group_id:int status quota:number", true, true},
@@ -140,7 +142,7 @@ func (a app) commandError(name string, err error) result {
 	}
 	if reason == problem("invalid_arguments") {
 		if spec, ok := commands[name]; ok {
-			out["usage"] = spec.help(name)
+			out["usage"] = a.help(name, spec)
 		} else {
 			out["help"] = a.cli() + " --help"
 		}
@@ -149,7 +151,7 @@ func (a app) commandError(name string, err error) result {
 }
 
 func commandNames() []string {
-	names := []string{"install", "setup", "skills install", "skills sync", "mcp install", "mcp repair", "mcp check", "update --check", "gateway connect", "gateway rotate", "gateway diagnose", "gateway probe", "gateway verify", "gateway disconnect", "gateway check", "gateway remember", "gateway status", "backup list", "rollback", "doctor", "permissions", "update", "uninstall", "login --wait", "login --start", "login --resume", "mcp"}
+	names := []string{"docs --json", "models offers", "install", "setup", "skills install", "skills sync", "mcp install", "mcp repair", "mcp check", "update --check", "gateway connect", "gateway rotate", "gateway diagnose", "gateway probe", "gateway verify", "gateway disconnect", "gateway check", "gateway remember", "gateway status", "backup list", "rollback", "doctor", "permissions", "update", "uninstall", "login --wait", "login --start", "login --resume", "mcp"}
 	for name := range commands {
 		if !strings.HasPrefix(name, "login_") {
 			names = append(names, name)
@@ -204,6 +206,10 @@ func (s command) parse(buf []byte) (result, error) {
 				return nil, bad
 			}
 			if x, e := n.Int64(); e != nil || x < 1 {
+				return nil, bad
+			}
+		case "boolean":
+			if _, ok := v.(bool); !ok {
 				return nil, bad
 			}
 		case "number":
@@ -284,19 +290,23 @@ var toolFieldHelp = map[string]string{
 	"backup_id": "从 gateway_status 选取相同站点、客户端和模型对应的恢复点 ID，换钥时使用原条目。",
 }
 
+func commandSchema(spec command) result {
+	types, required := spec.parameters()
+	properties := result{}
+	for k, typ := range types {
+		prop := result{"type": typ}
+		if hint := toolFieldHelp[k]; hint != "" {
+			prop["description"] = hint
+		}
+		properties[k] = prop
+	}
+	return result{"type": "object", "properties": properties, "required": required, "additionalProperties": false}
+}
+
 func (a app) server() *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "subqcl", Version: version}, nil)
 	for name, spec := range commands {
-		types, required := spec.parameters()
-		properties := result{}
-		for k, typ := range types {
-			prop := result{"type": typ}
-			if hint := toolFieldHelp[k]; hint != "" {
-				prop["description"] = hint
-			}
-			properties[k] = prop
-		}
-		tool := &mcp.Tool{Name: name, Description: spec.description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: !spec.mutating}, InputSchema: result{"type": "object", "properties": properties, "required": required, "additionalProperties": false}}
+		tool := &mcp.Tool{Name: name, Description: spec.description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: !spec.mutating}, InputSchema: commandSchema(spec)}
 		server.AddTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			raw := req.Params.Arguments
 			if len(raw) == 0 {

@@ -180,20 +180,22 @@ func (a app) configuredKey(path, target, model string, id int64) (string, error)
 }
 
 type connectionReply struct {
-	Stream    bool    `json:"stream"`
-	Duration  int64   `json:"duration_ms"`
-	KeyName   string  `json:"key_name"`
-	GroupName string  `json:"group_name"`
-	Estimate  float64 `json:"estimated_usd"`
-	ID        int64   `json:"key_id"`
-	Target    string  `json:"target"`
-	Model     string  `json:"model"`
-	State     string  `json:"state"`
-	Error     string  `json:"error"`
-	History   string  `json:"history"`
-	Group     int64   `json:"group_id"`
-	Verified  bool    `json:"billable_call_verified"`
-	Tools     *bool   `json:"supports_tools"`
+	Response  string           `json:"response"`
+	Usage     map[string]int64 `json:"usage"`
+	Stream    bool             `json:"stream"`
+	Duration  int64            `json:"duration_ms"`
+	KeyName   string           `json:"key_name"`
+	GroupName string           `json:"group_name"`
+	Estimate  float64          `json:"estimated_usd"`
+	ID        int64            `json:"key_id"`
+	Target    string           `json:"target"`
+	Model     string           `json:"model"`
+	State     string           `json:"state"`
+	Error     string           `json:"error"`
+	History   string           `json:"history"`
+	Group     int64            `json:"group_id"`
+	Verified  bool             `json:"billable_call_verified"`
+	Tools     *bool            `json:"supports_tools"`
 	Events    []struct {
 		Time     time.Time `json:"time"`
 		Outcome  string    `json:"outcome"`
@@ -230,6 +232,12 @@ func (a app) connection(op, target string, id int64, model, proof string, group 
 		out["retry"] = false
 		out["stream"] = r.Stream
 		out["duration_ms"] = r.Duration
+		if r.Verified && r.Response == "OK" {
+			out["response"] = "OK"
+		}
+		if len(r.Usage) > 0 {
+			out["usage"] = r.Usage
+		}
 	} else {
 		if r.State != "gateway_visible" && r.State != "check_failed" || r.Verified {
 			return nil, protocol

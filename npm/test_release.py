@@ -129,7 +129,7 @@ class ReleaseTests(unittest.TestCase):
     def test_bundle(self):
         with ZipFile(release["SITE"]) as archive:
             self.assertEqual(archive.read("version.txt").decode(), version)
-            expected = {"version.txt", "docs/INSTALL.md", "docs/INSTALL.en.md",
+            expected = {"version.txt", "docs/cli.json", "downloads/subqcl/tok-agent.zip", "docs/INSTALL.md", "docs/INSTALL.en.md",
                         "downloads/subqcl/manifest.json", "downloads/subqcl/SHA256SUMS"}
             for target in ("darwin-arm64", "darwin-amd64", "linux-arm64", "linux-amd64", "windows-amd64"):
                 ext = ".zip" if target.startswith("windows") else ".tar.gz"

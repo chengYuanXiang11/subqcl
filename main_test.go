@@ -102,6 +102,15 @@ func TestMain(m *testing.M) {
 			os.Exit(2)
 		}
 		http.DefaultTransport = &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}}
+		if file := os.Getenv("SUBQCL_TEST_SWITCH"); file != "" {
+			runCLI(func() string {
+				if _, e := os.Stat(file); e == nil {
+					return "registered"
+				}
+				return "missing"
+			})
+			os.Exit(0)
+		}
 		main()
 		os.Exit(0)
 	}
