@@ -30,6 +30,7 @@ var priorReferences = map[string][]string{
 		"d96bbfe52d7a4de5b3e54bce7dc47643d9431e3ccb7e688ebfe860db9489b87b",
 	},
 	"references/account.md": {
+		"7b439953ed6c4d9db7e7e75cc8c4a885bf170979bbdf4eafbb1bb7aaa403f4d0",
 		"87d458a3519fa82fd4ee33dafee020ace39b6b9812107e0d3b517b42c6500228",
 	},
 	"references/billing.md": {
@@ -46,6 +47,7 @@ var priorReferences = map[string][]string{
 		"d2fa922ea8a13de89d64132a0feedf82c56eef83631fbd0f68caa66d6ce1d056",
 	},
 	"references/models.md": {
+		"35ea00c8c249ad210e6c1427844c7e79b37c1e3898f1f27563907136051d43d4",
 		"e483f59f387e9ca638d15a4f948f52be399c05fe98833f4a19a46a71033fef53",
 		"6a26d803bb213b9f30bb5b1d9089d3691bda679eb541f61a88c065f483a25f4a",
 		"ae64a333f830e038791da7bfac44775cb9a700da3eafcb1328a1a17e1777af46",
@@ -92,7 +94,8 @@ func skillReferences(home, root string, readOnly bool) ([]change, error) {
 // Previous signed-off release contents. Local edits are never replaced.
 func knownSkill(b []byte) bool {
 	switch digest(b) {
-	case "f0f5b87c3b947ef45f5c5b6325df3cea9c511b8ea4aeb64c227c0329dfa830b7",
+	case "b3c88eb9d59557fbf8372c76943696f68fda32f3cb1bb44b0f8faa321bccc732",
+		"f0f5b87c3b947ef45f5c5b6325df3cea9c511b8ea4aeb64c227c0329dfa830b7",
 		"b4c69b61e0c3c4a551892798699fdb9c6db5f6ad8fb8ba26ad16a6474eeb9091",
 		"f67fbb4498728b9587368a85fe0f5bcefed0203914974491a3de7ac75f2883c8",
 		"0b18a496d3dd6044d31c262d2fb47bd5f409ca095ee7a66e1c648c0806a7d662",

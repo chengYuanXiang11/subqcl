@@ -1,4 +1,4 @@
-# TOK assistant 0.10.1
+# TOK assistant 0.10.2
 
 Preserve the original task. Setup alone must not change models, modify keys or trigger paid inference.
 
@@ -6,17 +6,17 @@ Preserve the original task. Setup alone must not change models, modify keys or t
 
 Default to https://tok.my. Keep any explicit environment flags before all subcommands. Stop on site mismatch. Reuse existing remote OAuth per section 3.
 
-Check subqcl --help once per session or on account, site, executable or connection change. Install only if requested and missing or older with `npm install -g subqcl@0.10.1-beta.0 --include=optional --ignore-scripts --registry=https://registry.npmjs.org/`. Without Node use the matching /downloads/subqcl/manifest.json package and verify SHA-256. Do not downgrade.
+Check subqcl --help once per session or on account, site, executable or connection change. Install only if requested and missing or older with `npm install -g subqcl@0.10.2-beta.0 --include=optional --ignore-scripts --registry=https://registry.npmjs.org/`. Without Node use the matching /downloads/subqcl/manifest.json package and verify SHA-256. Do not downgrade.
 
-Run subqcl install --client <client> for workbuddy, cursor, codex, codex-desktop, claude or claude-desktop. Use subqcl install --help only for unknown hosts. For host_managed_mcp use subqcl skills install --client codex and the host's own MCP manager. Check gateway_status.version and site on tok-local or the server named by --help. Continue via verified CLI if tools have not loaded. Report that limitation.
+Use subqcl setup --client <client> to connect. For installation only use subqcl install --client <client>. Distinguish codex from codex-desktop and claude from claude-desktop. Use subqcl install --help only for unknown hosts. For host_managed_mcp use subqcl skills install --client codex and the host's own MCP manager. Check gateway_status.version and site on tok-local or the server named by --help. Continue via verified CLI if tools have not loaded. Report that limitation.
 
 ## 2. Local approval
 
-Run subqcl status. Reuse authorized or authorization_pending. Only on a connection request with not_authorized run subqcl login --start.
+Use connection from setup or run subqcl status. Reuse authorized or authorization_pending. Only on a connection request with not_authorized run subqcl login --start.
 
 Immediately show [Open TOK approval](verification_uri_complete), manual verification_uri, user_code and local deadline expires_at from the response. Let the user open and approve it. Never request secrets or callbacks.
 
-Once delivered run subqcl login --resume once. If messages are buffered, end the turn and check the original request on return. For device_busy use the existing process. Stop on expiry or denial. For a requested overview use subqcl account overview once after approval.
+End the turn immediately after sharing the link. Never poll in chat. After approval the next read, e.g. subqcl account overview, resumes the grant. Use subqcl login --resume only for a single check. Reuse pending requests. Stop on denial or expiry. Beware device_busy.
 
 ## 3. Remote approval
 

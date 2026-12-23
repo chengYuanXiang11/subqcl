@@ -23,7 +23,7 @@ const filters = "start end key_id:int group_id:int model endpoint"
 
 var commands = map[string]command{
 	"update_notice":      {"仅在本人主动询问或回应更新提醒时使用。current 查看本地运行版本，check 手动查新版，later 和 skip 需传提醒中的 version。不会安装更新。", "!action version", false, true},
-	"model_capabilities": {"只读检查本人 Key 和模型的实际分组候选协议。私有模型无需进入公开目录。", "!key_id:int !model", true, false},
+	"model_capabilities": {"仅当需要核实指定 Key 和模型的协议或客户端兼容性时查询。价格推荐直接用 model_offers。", "!key_id:int !model", true, false},
 
 	"gateway_diagnose": {"只读排查当前直连。多模型核对 gateway_status 后传对应条目的 backup_id。不得改用环境变量或其他 Key。", "!target backup_id", true, false},
 
@@ -31,9 +31,9 @@ var commands = map[string]command{
 
 	"gateway_status": {"本机离线核对 TOK 直连配置、恢复点与 CC Switch 安装提示。文件匹配不代表已启用。", "", false, false},
 	"gateway_check":  {"留空 mode 查询当前目标可选方式。仅在 choices 中选择 direct、ccswitch 或 manual；未注册时先提供安装入口。指定模式后只读核对模型和协议。多把候选展示密钥名称和适用价，请本人选择，重名再附编号。", "!target mode key_id:int model skip_probe:boolean", true, false},
-	"login_start":    {"先在聊天中发出可点击的 verification_uri_complete、手动入口 verification_uri 和配对码 user_code、截止时间 expires_at。即使浏览器打不开，也请本人登录手动输入配对码并核对权限。工具输出不能替代消息。", "", false, true},
-	"login_resume":   {"仅在配对指引已即时发到聊天后调用一次。若消息可能延迟，先结束本轮，等本人回复网页已确认再恢复原申请。不代批，不索取验证码或回调地址。", "", false, true},
-	"status":         {"检查当前授权。", "", false, false},
+	"login_start":    {"先在聊天中发出可点击的 verification_uri_complete、手动入口 verification_uri 和配对码 user_code、截止时间 expires_at。即使浏览器打不开，也请本人登录手动输入配对码并核对权限。展示后结束本轮，禁止轮询。下次只读查询自动检查原申请。", "", false, true},
+	"login_resume":   {"本人已确认且仅需核对连接时检查一次原申请。仍待确认就展示原链接并结束，不循环。只读请求直接用对应工具。", "", false, true},
+	"status":         {"仅需要核对授权时使用。待确认则显示原链接并结束，无需在正常查询前检查。", "", false, false},
 	"me":             {"查询已授权用户 ID。", "", false, false},
 	"balance":        {"本人余额（美元）。", "", false, false},
 	"usage":          {"今日总调用、Token 和实际费用。", "", false, false},
@@ -90,6 +90,14 @@ func (s command) help(name string) result {
 	return out
 }
 
+func (a app) userError(name string, data result, err error) result {
+	if err == problem("authorization_pending") && data["state"] == "authorization_pending" {
+		data["error"] = err
+		return data
+	}
+	return a.commandError(name, err)
+}
+
 func (a app) commandError(name string, err error) result {
 	var reason problem
 	if !errors.As(err, &reason) {
@@ -97,6 +105,12 @@ func (a app) commandError(name string, err error) result {
 	}
 	out := result{"error": reason}
 	switch reason {
+	case "expired_token":
+		out["hint"] = "授权已过期。请本人确认是否重新连接，不自动发起配对。"
+	case "access_denied":
+		out["hint"] = "本人已拒绝授权，不再等待或创建申请。"
+	case "authorization_pending":
+		out["hint"] = "请本人完成原申请，勿循环等待或重新登录。"
 	case "update_check_failed":
 		out["hint"] = "暂时无法查询新版，未修改安装。"
 	case "list_changed":
@@ -152,7 +166,12 @@ func (a app) commandError(name string, err error) result {
 	if reason == problem("invalid_arguments") {
 		if spec, ok := commands[name]; ok {
 			out["usage"] = a.help(name, spec)
-			if name == "model_offers" {
+			switch name {
+			case "model_compare", "billing":
+				out["hint"] = "按 usage.flags 示例填写参数，无需重复查帮助。"
+			case "billing_export":
+				out["hint"] = "按 usage.flags 示例调整筛选条件。已有导出任务只用 resume_command 继续，不重复创建。"
+			case "model_offers":
 				out["hint"] = "使用 " + a.cli() + " models offers --all。more 和 partial 只出现在响应中，不能作为参数。不要混用 JSON 和命令行选项。"
 			}
 		} else {
@@ -342,7 +361,7 @@ func (a app) server() *mcp.Server {
 				data, err = client.runUserCommand(args, true)
 			}
 			if err != nil {
-				data = a.commandError(name, err)
+				data = a.userError(name, data, err)
 			}
 			b, _ := json.Marshal(data)
 			return &mcp.CallToolResult{IsError: err != nil, Content: []mcp.Content{&mcp.TextContent{Text: string(b)}}}, nil

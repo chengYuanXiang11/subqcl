@@ -1,6 +1,6 @@
-# subqcl 0.10.1-beta.0 · TOK
+# subqcl 0.10.2-beta.0 · TOK
 
-面向个人账号的本地 CLI 与 stdio MCP。默认连接 https://tok.my 。需配套的 0.10.1 服务端。npm 需要 Node.js 18 或以上。原生包未签名，发行清单提供 SHA-256 供核对完整性。
+面向个人账号的本地 CLI 与 stdio MCP。默认连接 https://tok.my 。需配套的 0.10.2 服务端。npm 需要 Node.js 18 或以上。原生包未签名，发行清单提供 SHA-256 供核对完整性。
 
 [安装与连接](./INSTALL.md) · [English](./INSTALL.en.md) · [设备管理](https://tok.my/ai-integration)
 
@@ -9,12 +9,12 @@ main 分支包含候选代码，发布进度请查看 [GitHub Releases](https://
 ## 从终端开始
 
 ```sh
-npm install -g subqcl@0.10.1-beta.0 --include=optional --ignore-scripts
+npm install -g subqcl@0.10.2-beta.0 --include=optional --ignore-scripts
 subqcl --help
 subqcl status
 ```
 
-使用 `subqcl install --client <client>` 安装 Skill、配套参考文件和本地 MCP。已有连接直接复用。终端用户需要登录时使用 `subqcl login --wait`，AI 宿主按安装指南选择交互方式。远程 MCP 独立授权，不提供本机配置功能。
+使用 `subqcl install --client <client>` 安装 Skill、配套参考文件和本地 MCP。已有连接直接复用。终端用户需要登录时使用 `subqcl login --wait`，AI 对话中用 `subqcl setup --client <client>` 一次安装并连接。收到配对信息立即展示并结束本轮。确认后下次只读查询自动接续。`login --resume` 只检查一次。远程 MCP 独立授权，不提供本机配置功能。
 
 ## 站点与客户端
 

@@ -15,13 +15,17 @@ func private(info os.FileInfo) bool {
 	st, ok := info.Sys().(*syscall.Win32FileAttributeData)
 	return ok && st.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0
 }
-func lockDir(dir string) (func(), error) {
+func tryLockDir(dir string, shared bool) (func(), error) {
 	f, err := os.OpenFile(filepath.Join(dir, ".lock"), os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, storage
 	}
 	var ov windows.Overlapped
-	if windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov) != nil {
+	flags := uint32(windows.LOCKFILE_FAIL_IMMEDIATELY)
+	if !shared {
+		flags |= windows.LOCKFILE_EXCLUSIVE_LOCK
+	}
+	if windows.LockFileEx(windows.Handle(f.Fd()), flags, 0, 1, 0, &ov) != nil {
 		f.Close()
 		return nil, problem("device_busy")
 	}

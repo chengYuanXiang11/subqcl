@@ -12,12 +12,16 @@ func private(info os.FileInfo) bool {
 	return ok && int(stat.Uid) == os.Getuid() && info.Mode().Perm()&0077 == 0
 }
 
-func lockDir(dir string) (func(), error) {
+func tryLockDir(dir string, shared bool) (func(), error) {
 	f, err := os.Open(dir)
 	if err != nil {
 		return nil, storage
 	}
-	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+	mode := syscall.LOCK_EX
+	if shared {
+		mode = syscall.LOCK_SH
+	}
+	if syscall.Flock(int(f.Fd()), mode|syscall.LOCK_NB) != nil {
 		f.Close()
 		return nil, problem("device_busy")
 	}

@@ -100,6 +100,14 @@ func (g grid) render(format string) string {
 	return strings.TrimSpace(out.String())
 }
 
+func pairingMessage(d map[string]any) string {
+	deadline := plain(d["expires_at"])
+	if n, err := strconv.ParseInt(deadline, 10, 64); err == nil {
+		deadline = time.Unix(n, 0).Local().Format("2006-01-02 15:04:05 MST")
+	}
+	return fmt.Sprintf("请本人打开 %v 确认授权。备用地址 %v，配对码 %v，失效时间 %v。确认后直接继续查询。", d["verification_uri_complete"], d["verification_uri"], d["user_code"], deadline)
+}
+
 func present(name string, d object, format string) string {
 	var head, rows grid
 	head.add("项目", "结果")
@@ -114,7 +122,7 @@ func present(name string, d object, format string) string {
 		case "not_authorized":
 			return "尚未连接 TOK，请先完成设备授权。"
 		case "authorization_pending":
-			return "等待本人确认授权，请使用已生成的配对链接。"
+			return pairingMessage(d)
 		case "authorized":
 			add("连接", "已授权")
 		}

@@ -56,6 +56,9 @@ func TestStandalone(t *testing.T) {
 	for _, step := range []struct{ command, check string }{
 		{"status", "not_authorized"}, {"login --start", "ABCD-EFGH-2345"}, {"login --resume", "authorized"}, {"me", `"id":42`}, {"revoke", "revoked"}, {"status", "not_authorized"},
 	} {
+		if step.command == "login --resume" {
+			makePairDue(t, a)
+		}
 		result, e := a.run(strings.Fields(step.command))
 		if e != nil {
 			t.Fatal(step.command, e)

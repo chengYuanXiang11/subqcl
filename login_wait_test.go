@@ -154,8 +154,9 @@ func TestStatusAvailableDuringPairWait(t *testing.T) {
 	if err := a.save(s); err != nil {
 		t.Fatal(err)
 	}
+	a.loginProgress = &bytes.Buffer{}
 	done := make(chan error, 1)
-	go func() { _, e := a.run([]string{"login", "--resume"}); done <- e }()
+	go func() { _, e := a.run([]string{"login", "--wait"}); done <- e }()
 	time.Sleep(80 * time.Millisecond)
 	got, e := a.run([]string{"status"})
 	cancel()

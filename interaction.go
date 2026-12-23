@@ -126,6 +126,9 @@ func permissionNames(scopes []string) []string {
 }
 
 func humanError(r result) string {
+	if r["state"] == "authorization_pending" {
+		return pairingMessage(r)
+	}
 	if hint, _ := r["hint"].(string); hint != "" {
 		return hint
 	}

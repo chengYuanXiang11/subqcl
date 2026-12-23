@@ -20,13 +20,14 @@ import (
 	"time"
 )
 
-const version = "0.10.1"
+const version = "0.10.2"
 
 // Default site for the standalone client. Never take a credential destination from a project,
 // an environment variable or the server's token response.
 var origin = productionSite
 
 type app struct {
+	sharedRead     bool // read lock held; refresh only under an exclusive lock
 	keyName        string
 	expectedDevice string
 	boundGroup     int64
@@ -179,6 +180,9 @@ func (a app) revoke(value string) error {
 	return nil
 }
 func (a app) exchange(s *session) error {
+	if a.sharedRead {
+		return problem("access_expired")
+	}
 	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {s.Refresh}}
 	if s.Device != "" {
 		form = url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:device_code"}, "device_code": {s.Device}}
@@ -213,11 +217,16 @@ func (a app) wait(s *session, unlock *func()) error {
 			return problem("cancelled")
 		case <-time.After(time.Until(time.Unix(s.Next, 0))):
 		}
-		lock, e := lockDir(a.dir)
+		lock, e := a.sessionLock(false)
 		if e != nil {
 			return e
 		}
 		current, e := a.load()
+		if e == nil && current.Site == a.site && current.Device == "" && current.grantID() == s.grantID() {
+			// A concurrent status/read may have completed this exact pairing.
+			*s, *unlock = current, lock
+			return nil
+		}
 		if e != nil || current.Device != s.Device || current.Site != a.site {
 			lock()
 			if e != nil {
@@ -231,19 +240,7 @@ func (a app) wait(s *session, unlock *func()) error {
 			continue
 		}
 		*s = current
-		if time.Now().Unix() >= s.Expires {
-			return problem("expired_token")
-		}
-		err := a.exchange(s)
-		switch err {
-		case problem("slow_down"):
-			s.Interval += 5
-		case problem("authorization_pending"):
-		default:
-			return err
-		}
-		s.Next = time.Now().Unix() + s.Interval + 1
-		if err = a.save(*s); err != nil {
+		if err := a.pollPair(s); err != nil || s.Device == "" {
 			return err
 		}
 	}
@@ -466,13 +463,16 @@ func (a app) run(args []string) (out result, err error) {
 			return a.offline(args)
 		}
 	}
+	if len(args) == 3 && args[0] == "login" && args[2] == "--help" && slices.Contains([]string{"--start", "--resume", "--wait"}, args[1]) {
+		args = []string{"login", "--help"}
+	}
 	if len(args) == 2 && args[1] == "--help" {
 		if args[0] == "login" {
 			return result{"command": "login", "site": a.site, "version": version,
 				"modes": result{
-					"--wait":   "Stream a pending verification link as JSON, wait for browser approval, then emit authorized JSON. Existing grants emit only the final status.",
-					"--start":  "Send a visible chat message with verification_uri_complete, verification_uri for manual entry, user_code and expires_at before waiting. If delivery is uncertain, end the turn and resume only after the user confirms web approval.",
-					"--resume": "Wait once for the existing request after delivering the instructions. Never request a callback URL or a code.",
+					"--wait":   "Interactive terminal only. Stream a pending verification link as JSON, wait for browser approval, then emit authorized JSON. Existing grants emit only the final status.",
+					"--start":  "Send a visible chat message with verification_uri_complete, verification_uri for manual entry, user_code and expires_at and end the turn. Never wait or poll in chat. The next read checks the existing pairing.",
+					"--resume": "Check the existing pairing once when due. Pending returns immediately. Never request a callback URL or a code.",
 				}}, nil
 		}
 		spec, ok := commands[args[0]]
@@ -568,7 +568,12 @@ func (a app) run(args []string) (out result, err error) {
 	if e != nil || !info.IsDir() || !private(info) {
 		return nil, storage
 	}
-	unlock, e := lockDir(a.dir)
+	// Only pure account reads share the lock. Configuration, local writes,
+	// paid calls, status cleanup and grant changes remain exclusive.
+	if known && !spec.mutating && action != "status" && !strings.HasPrefix(action, "gateway_") {
+		return a.runRead(action, input, spec.extra)
+	}
+	unlock, e := a.sessionLock(false)
 	if e != nil {
 		return nil, e
 	}
@@ -582,17 +587,21 @@ func (a app) run(args []string) (out result, err error) {
 		return nil, e
 	}
 	defer func() {
-		if unlock != nil && (err == problem("expired_token") || err == problem("access_denied") || err == invalid && (s.Device != "" || action == "status" || action == "login")) {
+		if unlock != nil && s.Expires != 0 && (err == problem("expired_token") || err == problem("access_denied") || err == invalid && (s.Device != "" || action == "status" || action == "login")) {
 			if e := os.Remove(a.path()); e != nil && !errors.Is(e, os.ErrNotExist) {
 				err = storage
 			}
 		}
 	}()
 	if s.Expires > 0 && s.Expires <= time.Now().Unix() && action != "revoke" {
-		if os.Remove(a.path()) != nil {
-			return nil, storage
+		if e = a.clearSession(); e != nil {
+			return nil, e
 		}
+		wasPending := s.Device != ""
 		s = session{}
+		if wasPending {
+			return nil, problem("expired_token")
+		}
 	}
 	if s.Expires == 0 {
 		if action == "status" || action == "revoke" {
@@ -630,20 +639,24 @@ func (a app) run(args []string) (out result, err error) {
 	}
 	if s.Device != "" {
 		if action != "login" && action != "status" {
-			return nil, problem("authorization_pending")
+			return s.handoff(), problem("authorization_pending")
 		}
-		if !resume {
-			pending := result{"state": "authorization_pending", "user_code": s.Code, "verification_uri": s.URI, "verification_uri_complete": s.URI + "#code=" + s.Code, "expires_at": s.Expires}
-			if !streamLogin {
-				return pending, nil
-			}
-			// Publish the user-facing fields before blocking. The device secret stays local.
-			if a.loginProgress == nil || json.NewEncoder(a.loginProgress).Encode(pending) != nil {
+		if streamLogin {
+			if a.loginProgress == nil || json.NewEncoder(a.loginProgress).Encode(s.handoff()) != nil {
 				return nil, problem("handoff_failed")
 			}
-		}
-		if e = a.wait(&s, &unlock); e != nil {
-			return nil, e
+			if e = a.wait(&s, &unlock); e != nil {
+				return nil, e
+			}
+		} else {
+			if resume || action == "status" {
+				if e = a.pollPair(&s); e != nil {
+					return nil, e
+				}
+			}
+			if s.Device != "" {
+				return s.handoff(), nil
+			}
 		}
 	}
 	if action == "login" {
@@ -706,10 +719,10 @@ func runCLI(switchLookup func() string) {
 	if err != nil {
 		name := commandName(args)
 		if format != "json" {
-			fmt.Fprintln(os.Stderr, humanError(a.commandError(name, err)))
+			fmt.Fprintln(os.Stderr, humanError(a.userError(name, out, err)))
 			os.Exit(1)
 		}
-		json.NewEncoder(os.Stderr).Encode(a.commandError(name, err))
+		json.NewEncoder(os.Stderr).Encode(a.userError(name, out, err))
 		os.Exit(1)
 	}
 	if format != "json" {
