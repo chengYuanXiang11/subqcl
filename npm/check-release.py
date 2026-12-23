@@ -136,16 +136,19 @@ def run_tests(packages, tmp):
             cli = tmp/host/"bin/subqcl"
             check(run(cli,"--version")==VERSION,"npm version")
             info=json.loads(run(cli,"--help"))
-            check(info["site"]=="https://subaihubda.koudingvip.com" and info["version"]==VERSION.split("-")[0] and "login --wait" in info["commands"],"Native help")
+            check(info["site"]=="https://tok.my" and info["version"]==VERSION.split("-")[0] and "login --wait" in info["commands"],"Native help")
             check(json.loads(run(cli,"status"))["state"]=="not_authorized","Unexpected identity")
             # Run the exact launcher users install in a disposable HOME.
-            for host_client in ("codex","claude","workbuddy","gemini","cursor","opencode"):
+            for name, site in (("dev","subaihubda.koudingvip.com"),("pre","tokenpre.koudingvip.com"),("prod","tok.my")):
+                check(json.loads(run(cli,"--env",name,"--help"))["site"]=="https://"+site,"wrong host")
+            run(cli,"--env","bad","status",error="invalid_environment")
+            for host_client in ("codex","claude","workbuddy","gemini","cursor","opencode","codex-desktop","claude-desktop","vscode","openclaw","windsurf","qoder-cli","codebuddy-cli"):
                 installed=json.loads(run(cli,"install","--client",host_client))
                 check(installed.get("changed") and installed["session_tools"]=="unknown", "host state was overstated")
                 check(json.loads(run(cli,"mcp","check","--client",host_client))["tools"]==38,"MCP discovery")
                 check(not json.loads(run(cli,"install","--client",host_client))["changed"],"installer not idempotent")
                 check(json.loads(run(cli,"rollback","--id",installed["backup_id"]))["state"]=="restored","rollback")
-            print("Six client profiles installed, probed and rolled back")
+            print("Thirteen client profiles installed, probed and rolled back")
             # Send only offline requests. Stdio must stay free of wrapper output.
             messages = [
                 {"id":1, "method":"initialize", "params":{"protocolVersion":"2025-03-26",

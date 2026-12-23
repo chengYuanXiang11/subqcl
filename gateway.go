@@ -20,16 +20,27 @@ var agentProtocols = map[string]string{
 	"dsh": "chat", "omp": "chat", "copilot": "chat", "zcode": "chat",
 }
 
+func protocolFor(target string) string {
+	if target == "codex-desktop" {
+		return "responses"
+	}
+	return agentProtocols[target]
+}
 func gatewayMethods(target string) []string {
 	switch target {
 	case "env", "project":
 		return []string{"direct", "manual"}
+	case "codex-desktop":
+		return []string{"direct", "manual"}
 	case "codex", "workbuddy", "claude", "opencode":
 		return []string{"direct", "ccswitch", "manual"}
-	case "cursor", "windsurf", "trae", "cline", "roo", "codebuddy", "qoder", "vscode":
+	case "cursor", "windsurf", "vscode", "qoder-cli", "codebuddy-cli":
 		return []string{"manual"}
 	}
-	if agentProtocols[target] != "" {
+	if slices.Contains(guidedClients, target) {
+		return []string{"manual"}
+	}
+	if protocolFor(target) != "" {
 		return []string{"ccswitch", "manual"}
 	}
 	return nil
@@ -248,7 +259,7 @@ func (a app) gatewayCheck(in result, s *session) (result, error) {
 		out["group_name"] = cap.GroupName
 		out["group_id"] = cap.Group
 		out["supports_tools"] = cap.Tools
-		out["protocol"] = agentProtocols[target]
+		out["protocol"] = protocolFor(target)
 		out["basis"] = cap.Basis
 	}
 	out["billable_call_verified"] = false
@@ -299,7 +310,7 @@ func (a app) directPreview(id int64, target, model string, out result, tools *bo
 		}
 	}
 	if target == "codex" {
-		if err = checkCodexBase(dir); err != nil {
+		if err = checkCodexBase(dir, a.site); err != nil {
 			return err
 		}
 	}
@@ -317,6 +328,10 @@ func (a app) directPreview(id int64, target, model string, out result, tools *bo
 			if _, err = configObject(old); err != nil {
 				return err
 			}
+		case "codex-desktop":
+			if _, err = desktopSettings(old, a.site, a.clientToken(id, target, path), ""); err != nil {
+				return err
+			}
 		case "codex":
 			if _, _, err = codexSettings(old, a.site, model, a.clientToken(id, target, path)); err != nil {
 				return err
@@ -331,7 +346,7 @@ func (a app) directPreview(id int64, target, model string, out result, tools *bo
 	}
 	out["credential_conflict_check"] = "before_write"
 	out["next"] = "key_configure"
-	out["rollback"] = "subqcl rollback --target " + target
+	out["rollback"] = a.cli() + " rollback --target " + target
 	return nil
 }
 

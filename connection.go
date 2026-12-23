@@ -51,7 +51,7 @@ func (a app) connectionFromSnapshot(op string, in result, s *session) (result, e
 	target, _ := in["target"].(string)
 	backup, _ := in["backup_id"].(string)
 	request, _ := in["operation_id"].(string)
-	if agentProtocols[target] == "" || !directClient(target) || backup != "" && !idPattern.MatchString(backup) || request != "" && !idPattern.MatchString(request) {
+	if protocolFor(target) == "" || !directClient(target) || backup != "" && !idPattern.MatchString(backup) || request != "" && !idPattern.MatchString(request) {
 		return nil, problem("invalid_arguments")
 	}
 	list, e := a.snapshots()
@@ -127,18 +127,18 @@ func (a app) connectionFromSnapshot(op string, in result, s *session) (result, e
 	out["backup_id"] = selected.ID
 	out["file_verified"] = a.matchesSnapshot(*selected)
 	out["entry_verified"] = true
-	out["rollback"] = "subqcl rollback --id " + selected.ID
+	out["rollback"] = a.cli() + " rollback --id " + selected.ID
 	return out, nil
 }
 func directClient(target string) bool {
 	switch target {
-	case "workbuddy", "opencode", "codex", "claude":
+	case "workbuddy", "opencode", "codex", "codex-desktop", "claude":
 		return true
 	}
 	return false
 }
 func (a app) configuredKey(path, target, model string, id int64) (string, error) {
-	if target == "opencode" || target == "codex" {
+	if target == "opencode" || isCodex(target) {
 		path = a.clientToken(id, target, path)
 	}
 	raw, info, e := readConfig(path)
@@ -170,7 +170,7 @@ func (a app) configuredKey(path, target, model string, id int64) (string, error)
 			return "", configConflict
 		}
 		key = cfg.Env["ANTHROPIC_AUTH_TOKEN"]
-	case "opencode", "codex":
+	case "opencode", "codex", "codex-desktop":
 		key = string(raw)
 	}
 	if !safeKey.MatchString(key) {
@@ -220,7 +220,7 @@ func (a app) connection(op, target string, id int64, model, proof string, group 
 	if r.ID != id || r.Model != model || r.Target != target || r.Group > 0 && group > 0 && r.Group != group {
 		return nil, protocol
 	}
-	out := result{"target": target, "key_id": id, "model": model, "state": r.State, "runtime_verified": false, "billable_call_verified": false, "protocol": agentProtocols[target]}
+	out := result{"target": target, "key_id": id, "model": model, "state": r.State, "runtime_verified": false, "billable_call_verified": false, "protocol": protocolFor(target)}
 	if op == "probe_module" {
 		if r.State != "probe_succeeded" && r.State != "probe_inconclusive" || r.Verified != (r.State == "probe_succeeded") {
 			return nil, protocol

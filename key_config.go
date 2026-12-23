@@ -97,7 +97,8 @@ func (a app) useKey(op string, in result, s *session) (result, error) {
 		out["runtime_verified"] = false
 		out["billable_call_verified"] = false
 		out["display_name"] = modelLabel(model, reply.Name)
-		next := "subqcl gateway diagnose " + target
+		a.activation(target, model, out)
+		next := a.cli() + " gateway diagnose " + target
 		backup, _ := out["backup_id"].(string)
 		if backup != "" {
 			next += " " + backup
@@ -105,7 +106,7 @@ func (a app) useKey(op string, in result, s *session) (result, error) {
 		out["next"] = next
 		check, checkErr := a.connection("connection_check", target, id, model, digest([]byte(reply.Key)), cap.Group, "", "", s)
 		if checkErr != nil {
-			check = commandError("connection_check", checkErr)
+			check = a.commandError("connection_check", checkErr)
 		}
 		out["post_check"] = check
 		switch {
@@ -122,7 +123,7 @@ func (a app) useKey(op string, in result, s *session) (result, error) {
 				case problem("pricing_unavailable"), problem("probe_budget_exceeded"), problem("key_module_required"), problem("configuration_changed"):
 					out["test_state"] = "skipped"
 				}
-				out["test"] = commandError("gateway_probe", e)
+				out["test"] = a.commandError("gateway_probe", e)
 			} else {
 				out["test_state"] = verified["state"]
 				out["test"] = verified
@@ -164,7 +165,7 @@ func (a app) installWithCapabilities(id int64, target, model, secret string, too
 		return nil, err
 	}
 	dir := filepath.Dir(path)
-	if model == "" && (target == "codex" || target == "opencode" || target == "workbuddy") {
+	if model == "" && (isCodex(target) || target == "opencode" || target == "workbuddy") {
 		return nil, problem("model_required")
 	}
 	if target != "project" {
@@ -175,7 +176,7 @@ func (a app) installWithCapabilities(id int64, target, model, secret string, too
 		return nil, configUnsafe
 	}
 	if target == "codex" {
-		if err = checkCodexBase(dir); err != nil {
+		if err = checkCodexBase(dir, a.site); err != nil {
 			return nil, err
 		}
 	}
@@ -199,6 +200,8 @@ func (a app) installWithCapabilities(id int64, target, model, secret string, too
 		data, err = claudeSettings(old, a.site, secret, model)
 	case "project":
 		data, err = projectSettings(old, a.site, model, secret)
+	case "codex-desktop":
+		data, err = desktopSettings(old, a.site, token, "")
 	case "codex":
 		data, out["launch"], err = codexSettings(old, a.site, model, token)
 	case "opencode":
@@ -214,7 +217,7 @@ func (a app) installWithCapabilities(id int64, target, model, secret string, too
 		return nil, err
 	}
 	changes := []change{}
-	if target == "codex" || target == "opencode" {
+	if isCodex(target) || target == "opencode" {
 		if e := ensureDir(home, filepath.Dir(token)); e != nil {
 			return nil, e
 		}
@@ -388,9 +391,12 @@ func (a app) targetPath(home string, id int64, target string) (string, error) {
 	case "claude":
 		dir = filepath.Join(home, ".claude")
 		file = "settings.json"
-	case "codex":
+	case "codex", "codex-desktop":
 		dir = filepath.Join(home, ".codex")
-		file = "tok.config.toml"
+		file = "tok" + siteSuffix(a.site) + ".config.toml"
+		if target == "codex-desktop" {
+			file = "config.toml"
+		}
 		if v := os.Getenv("CODEX_HOME"); v != "" {
 			dir = filepath.Clean(v)
 		}

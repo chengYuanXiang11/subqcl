@@ -65,7 +65,7 @@ func TestSetupMatrix(t *testing.T) {
 					assets = append(assets, asset)
 				}
 			}
-			if len(assets) != 14 {
+			if len(assets) != 16 {
 				t.Fatal(len(assets))
 			}
 			data := readPrivateConfig(t, p.config)
@@ -137,7 +137,7 @@ func TestSetupSafety(t *testing.T) {
 	}
 }
 func TestCompareBeta(t *testing.T) {
-	for v, want := range map[string]int{"0.4.0-beta.1": -1, "0.7.0-beta.0": 0, "0.7.0-beta.10": 1, "0.10.0-beta.0": 1} {
+	for v, want := range map[string]int{"0.4.0-beta.1": -1, "0.8.0-beta.0": 0, "0.8.0-beta.10": 1, "0.10.0-beta.0": 1} {
 		diff, err := compareBeta(v)
 		if err != nil || diff*want <= 0 && !(diff == 0 && want == 0) {
 			t.Fatal(v, diff, err)

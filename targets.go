@@ -22,7 +22,7 @@ func resolveTarget(target string) (string, error) {
 	switch target {
 	case "":
 		return "env", nil
-	case "env", "claude", "workbuddy", "opencode", "codex", "project":
+	case "env", "claude", "workbuddy", "opencode", "codex", "codex-desktop", "project":
 		return target, nil
 	case "auto":
 		var matches []string
@@ -52,7 +52,7 @@ type modelCapability struct {
 }
 
 func (a app) selectModel(id int64, target, model string, s *session, cap *modelCapability) (string, string, error) {
-	endpoint := agentProtocols[target]
+	endpoint := protocolFor(target)
 	if model != "" && !modelID.MatchString(model) {
 		return "", "", problem("invalid_arguments")
 	}
@@ -112,13 +112,13 @@ func codexSettings(old []byte, site, model, token string) ([]byte, string, error
 	if !utf8.Valid(old) || toml.Unmarshal(old, &cfg) != nil {
 		return nil, "", configUnsafe
 	}
-	command, args, err := tokenReader(token)
+	provider, err := codexProvider(site, token)
 	if err != nil {
 		return nil, "", err
 	}
-	provider := result{"name": "TOK", "base_url": site + "/v1", "wire_api": "responses", "auth": result{"command": command, "args": args}}
-	desired := map[string]any{"model_provider": "tok", "model": model, "model_providers": result{"tok": provider}}
-	const launch = "codex --profile tok"
+	id := "tok" + siteSuffix(site)
+	desired := map[string]any{"model_provider": id, "model": model, "model_providers": result{id: provider}}
+	launch := "codex --profile " + id
 	if old != nil {
 		if !sameJSON(cfg, desired) {
 			return nil, "", configConflict
@@ -134,7 +134,7 @@ func codexSettings(old []byte, site, model, token string) ([]byte, string, error
 
 // Codex 0.134+ overlays tok.config.toml. A same-name legacy profile
 // blocks startup, and merged provider options could change authentication.
-func checkCodexBase(dir string) error {
+func checkCodexBase(dir, site string) error {
 	raw, _, e := readConfig(filepath.Join(dir, "config.toml"))
 	if e != nil {
 		return e
@@ -147,7 +147,8 @@ func checkCodexBase(dir string) error {
 	if !utf8.Valid(raw) || toml.Unmarshal(raw, &cfg) != nil {
 		return configUnsafe
 	}
-	if cfg.Profile == "tok" || cfg.Profiles["tok"] != nil || cfg.Providers["tok"] != nil {
+	id := "tok" + siteSuffix(site)
+	if cfg.Profile == id || cfg.Profiles[id] != nil || cfg.Providers[id] != nil {
 		return configConflict
 	}
 	return nil
@@ -250,23 +251,23 @@ func openCodeSettings(old []byte, site, model, token string) ([]byte, error) {
 	}
 	if doc[name] == nil {
 		name = "provider"
-		cfg = result{"npm": "@ai-sdk/openai-compatible", "name": "TOK", "options": cfg["settings"], "models": result{model: result{"name": model}}}
+		cfg = result{"npm": "@ai-sdk/openai-compatible", "name": providerLabel(site), "options": cfg["settings"], "models": result{model: result{"name": model}}}
 	}
 	providers, err := configObject(doc[name])
 	if err != nil {
 		return nil, err
 	}
-	if v, exists := providers["tok"]; exists {
+	if v, exists := providers["tok"+siteSuffix(site)]; exists {
 		var previous result
 		if json.Unmarshal(v, &previous) != nil || !sameJSON(previous, cfg) {
 			return nil, configConflict
 		}
 		return old, nil
 	}
-	providers["tok"], _ = json.Marshal(cfg)
+	providers["tok"+siteSuffix(site)], _ = json.Marshal(cfg)
 	doc[name], _ = json.Marshal(providers)
 	if doc["model"] == nil {
-		doc["model"], _ = json.Marshal("tok/" + model)
+		doc["model"], _ = json.Marshal("tok" + siteSuffix(site) + "/" + model)
 	}
 	return formattedJSON(doc)
 }

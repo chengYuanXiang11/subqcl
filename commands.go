@@ -55,7 +55,7 @@ var commands = map[string]command{
 
 	"gateway_rotate": {"只替换已有配置的凭据。保留模型和其他条目。传原 backup_id 以及本人选定的新 key_id，写入变化后自动做一次可能计费的测试。", "!target !backup_id !key_id:int", true, true},
 
-	"key_configure": {"用于新增本地直连，先核对 gateway_check。target 可为 workbuddy、claude、codex、opencode、project、env。现有模型换钥用 gateway_rotate。客户端写入变化后自动测试一次，可能计费。", "!key_id:int target model", true, true},
+	"key_configure": {"用于新增本地直连，先核对 gateway_check。target 可为 workbuddy、claude、codex、codex-desktop、opencode、project、env。现有模型换钥用 gateway_rotate。客户端写入变化后自动测试一次，可能计费。", "!key_id:int target model", true, true},
 	"key_create":    {"仅按明确要求创建本人密钥。quota 为美元上限。返回摘要，不返回明文。使用返回的 id 调用 key_configure，或到本站 /keys 点「使用密钥」。", "!name !group_id:int quota:number", true, true},
 
 	"key_update":    {"只修改账户密钥的名称、分组、状态、额度。本地配置换钥用 gateway_rotate。", "!key_id:int name group_id:int status quota:number", true, true},
@@ -85,7 +85,7 @@ func (s command) help(name string) result {
 	return out
 }
 
-func commandError(name string, err error) result {
+func (a app) commandError(name string, err error) result {
 	var reason problem
 	if !errors.As(err, &reason) {
 		reason = network
@@ -100,7 +100,7 @@ func commandError(name string, err error) result {
 		out["hint"] = "原会话仍在等待或使用中。查 status 复用当前设备，不重复登录。"
 	case "key_module_required":
 		out["hint"] = "请在设备管理中开启 API 密钥管理，不需要长期开通普通付费对话。"
-		out["manage"] = origin + "/profile/devices"
+		out["manage"] = a.site + "/profile/devices"
 	case "operation_limit", "test_not_available":
 		out["hint"] = "未执行额外测试。先查原操作结果，不要自动重试。"
 	case "service_unavailable":
@@ -110,9 +110,9 @@ func commandError(name string, err error) result {
 	case "probe_budget_exceeded", "pricing_unavailable":
 		out["hint"] = "无法核实测试价格或预估超过 0.01 美元，停止测试。不要换密钥或改用普通付费调用。"
 	case "configuration_changed", "snapshot_ambiguous", "snapshot_required":
-		out["hint"] = "请用 subqcl gateway status 核对目标、恢复点和文件状态，不能从环境变量寻找替代密钥。"
+		out["hint"] = "请用 " + a.cli() + " gateway status 核对目标、恢复点和文件状态，不能从环境变量寻找替代密钥。"
 	case "insufficient_scope":
-		out["manage"] = origin + "/profile/devices"
+		out["manage"] = a.site + "/profile/devices"
 		out["hint"] = "请本人核对设备和所需权限，按需开启后再继续。"
 	case "target_required":
 		out["hint"] = "请指定要配置的客户端，不要根据已安装的程序猜测。"
@@ -131,7 +131,7 @@ func commandError(name string, err error) result {
 	case "credential_in_use":
 		out["hint"] = "其他配置仍依赖此凭据，请先恢复较新的关联配置。"
 	case "recovery_required":
-		out["hint"] = "写入未完成，请运行 subqcl backup list 查看 prepared 恢复点。不要覆盖后续修改。"
+		out["hint"] = "写入未完成，请运行 " + a.cli() + " backup list 查看 prepared 恢复点。不要覆盖后续修改。"
 	case "backup_not_found":
 		out["hint"] = "未找到对应恢复点。CC Switch 导入请在 CC Switch 切回原供应商。"
 	case configUnsafe:
@@ -142,7 +142,7 @@ func commandError(name string, err error) result {
 		if spec, ok := commands[name]; ok {
 			out["usage"] = spec.help(name)
 		} else {
-			out["help"] = "subqcl --help"
+			out["help"] = a.cli() + " --help"
 		}
 	}
 	return out
@@ -314,7 +314,7 @@ func (a app) server() *mcp.Server {
 				data, err = client.run(args)
 			}
 			if err != nil {
-				data = commandError(name, err)
+				data = a.commandError(name, err)
 			}
 			b, _ := json.Marshal(data)
 			return &mcp.CallToolResult{IsError: err != nil, Content: []mcp.Content{&mcp.TextContent{Text: string(b)}}}, nil

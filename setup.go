@@ -49,7 +49,7 @@ func skillReferences(home, root string, readOnly bool) ([]change, error) {
 			if bytes.Equal(data, b) {
 				continue
 			}
-			if st != nil {
+			if st != nil && !(dir == "clients" && entry.Name() == "codex.md" && digest(b) == "d96bbfe52d7a4de5b3e54bce7dc47643d9431e3ccb7e688ebfe860db9489b87b") {
 				return nil, configConflict
 			}
 			changes = append(changes, change{path, st, b, data})
@@ -61,7 +61,8 @@ func skillReferences(home, root string, readOnly bool) ([]change, error) {
 // Previous signed-off release contents. Local edits are never replaced.
 func knownSkill(b []byte) bool {
 	switch digest(b) {
-	case "36286690c667bed0faefafb202967ed2e64d470fd2ba348d0c2a8f4b704ceaa9",
+	case "ed4b75c4b8edebf1fc7956000e3b31b9c159630595ac375c06d43cb8ebc7c691",
+		"36286690c667bed0faefafb202967ed2e64d470fd2ba348d0c2a8f4b704ceaa9",
 		"6ea6d861d5ef378540fe935de75317f3d94a55f234b545096f5ae755cc1ff216",
 		"28eb66eea3da312804ea3d0298c0b21fd6a054594d66c66e609684b687efc757",
 		"054bb010036be9ea792633749174a578d1136700c2079588c26f4edcb74bff75",
@@ -76,7 +77,35 @@ type setupPaths struct{ skill, config string }
 func clientPaths(home, client string) (setupPaths, error) {
 	var skill, config string
 	switch client {
-	case "codex":
+	case "qoder-cli":
+		skill = ".qoder"
+		config = filepath.Join(home, skill, "settings.json")
+	case "codebuddy-cli":
+		skill = ".codebuddy"
+		config = filepath.Join(home, skill, ".mcp.json")
+		legacy := filepath.Join(home, skill, "mcp.json")
+		if _, e := os.Lstat(legacy); e == nil {
+			if _, e := os.Lstat(config); !os.IsNotExist(e) {
+				return setupPaths{}, configConflict
+			}
+			config = legacy
+		} else if !os.IsNotExist(e) {
+			return setupPaths{}, configUnsafe
+		}
+	case "claude-desktop":
+		return setupPaths{"", filepath.Join(userConfigRoot(home), "Claude", "claude_desktop_config.json")}, nil
+	case "vscode":
+		skill = ".agents"
+		config = filepath.Join(userConfigRoot(home), "Code", "User", "mcp.json")
+	case "windsurf":
+		return setupPaths{"", filepath.Join(home, ".codeium", "windsurf", "mcp_config.json")}, nil
+	case "openclaw":
+		if os.Getenv("OPENCLAW_CONFIG_PATH") != "" || os.Getenv("OPENCLAW_STATE_DIR") != "" {
+			return setupPaths{}, configUnsafe
+		}
+		skill = ".openclaw"
+		config = filepath.Join(home, skill, "openclaw.json")
+	case "codex", "codex-desktop":
 		root := os.Getenv("CODEX_HOME")
 		if root == "" {
 			root = filepath.Join(home, ".codex")
@@ -158,10 +187,10 @@ func ensureNative(path string, buf []byte, install bool) error {
 
 // A standalone transport check can prove that the local server works, not
 // that a running host has refreshed its own tool registry.
-func checkMCP(path string) (int, error) {
+func (a app) checkMCP(path string) (int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path, "mcp")
+	cmd := exec.CommandContext(ctx, path, a.scopedArgs("mcp")...)
 	cli := mcp.NewClient(&mcp.Implementation{Name: "subqcl-check", Version: version}, nil)
 	session, e := cli.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
 	if e != nil {
@@ -189,24 +218,24 @@ func checkMCP(path string) (int, error) {
 		Site    string `json:"site"`
 		Version string `json:"version"`
 	}
-	if !ok || json.Unmarshal([]byte(text.Text), &status) != nil || status.Site != origin || status.Version != version {
+	if !ok || json.Unmarshal([]byte(text.Text), &status) != nil || status.Site != a.site || status.Version != version {
 		return 0, problem("mcp_read_failed")
 	}
 	return len(seen), nil
 }
 
-func mcpEntry(client, path string) result {
+func (a app) mcpEntry(client, path string) result {
 	if client == "opencode" {
-		return result{"type": "local", "command": []string{path, "mcp"}, "enabled": true}
+		return result{"type": "local", "command": append([]string{path}, a.scopedArgs("mcp")...), "enabled": true}
 	}
-	row := result{"command": path, "args": []string{"mcp"}}
-	if client == "claude" {
+	row := result{"command": path, "args": a.scopedArgs("mcp")}
+	if client == "claude" || client == "vscode" || client == "qoder-cli" || client == "codebuddy-cli" {
 		row["type"] = "stdio"
 	}
 	return row
 }
-func ownedEntry(client, path string, v any) bool {
-	if sameJSON(v, mcpEntry(client, path)) {
+func (a app) ownedEntry(client, path string, v any) bool {
+	if sameJSON(v, a.mcpEntry(client, path)) {
 		return true
 	}
 	var row map[string]any
@@ -217,7 +246,7 @@ func ownedEntry(client, path string, v any) bool {
 	exe, _ := row["command"].(string)
 	if client == "opencode" {
 		parts, _ := row["command"].([]any)
-		if len(parts) != 2 {
+		if len(parts) != 1+len(a.scopedArgs("mcp")) {
 			return false
 		}
 		exe, _ = parts[0].(string)
@@ -229,13 +258,13 @@ func ownedEntry(client, path string, v any) bool {
 	if len(tag) != 24 || strings.Trim(tag, "0123456789abcdef") != "" {
 		return false
 	}
-	return sameJSON(v, mcpEntry(client, exe))
+	return sameJSON(v, a.mcpEntry(client, exe))
 }
 
-func mcpConfig(client string, old []byte, exe string) ([]byte, error) {
-	const name = "tok-local"
-	entry := mcpEntry(client, exe)
-	if client == "codex" {
+func (a app) mcpConfig(client string, old []byte, exe string) ([]byte, error) {
+	name := a.mcpName()
+	entry := a.mcpEntry(client, exe)
+	if isCodex(client) {
 		var doc struct {
 			Servers map[string]any `toml:"mcp_servers"`
 		}
@@ -246,7 +275,7 @@ func mcpConfig(client string, old []byte, exe string) ([]byte, error) {
 			if sameJSON(v, entry) {
 				return old, nil
 			}
-			if !ownedEntry(client, exe, v) {
+			if !a.ownedEntry(client, exe, v) {
 				return nil, configConflict
 			}
 			row := v.(map[string]any)
@@ -286,9 +315,17 @@ func mcpConfig(client string, old []byte, exe string) ([]byte, error) {
 	if e != nil {
 		return nil, e
 	}
-	field := "mcpServers"
-	if client == "opencode" {
-		field = "mcp"
+	field := mcpField(client)
+	root := doc
+	if client == "openclaw" {
+		if root["$include"] != nil {
+			return nil, configConflict
+		}
+		doc, e = configObject(root["mcp"])
+		if e != nil || doc["$include"] != nil {
+			return nil, configConflict
+		}
+		field = "servers"
 	}
 	servers, e := configObject(doc[field])
 	if e != nil {
@@ -296,7 +333,7 @@ func mcpConfig(client string, old []byte, exe string) ([]byte, error) {
 	}
 	if raw, ok := servers[name]; ok {
 		var v map[string]any
-		if json.Unmarshal(raw, &v) != nil || !ownedEntry(client, exe, v) {
+		if json.Unmarshal(raw, &v) != nil || !a.ownedEntry(client, exe, v) {
 			return nil, configConflict
 		}
 		if sameJSON(v, entry) {
@@ -305,7 +342,10 @@ func mcpConfig(client string, old []byte, exe string) ([]byte, error) {
 	}
 	servers[name], _ = json.Marshal(entry)
 	doc[field], _ = json.Marshal(servers)
-	return formattedJSON(doc)
+	if client == "openclaw" {
+		root["mcp"], _ = json.Marshal(doc)
+	}
+	return formattedJSON(root)
 }
 
 func checkSetupParent(home, path string, create bool) error {
@@ -342,8 +382,11 @@ func (a app) setupClient(action, client string) (result, error) {
 	if client == "" || client == "auto" {
 		client, e = resolveTarget("auto")
 		if e != nil {
-			return result{"state": "choose_client", "clients": []string{"codex", "claude", "workbuddy", "opencode", "gemini", "cursor"}}, nil
+			return result{"state": "choose_client", "clients": localClients}, nil
 		}
+	}
+	if guided(client) {
+		return a.hostInstructions(client), nil
 	}
 	paths, e := clientPaths(home, client)
 	if e != nil {
@@ -352,14 +395,21 @@ func (a app) setupClient(action, client string) (result, error) {
 	readOnly := action == "mcp check" || action == "doctor"
 	skill := !strings.HasPrefix(action, "mcp ")
 	local := !strings.HasPrefix(action, "skills ")
-	if local && client == "codex" && os.Getenv("T3_ACP_MCP_NODE") != "" {
+	if local && isCodex(client) && os.Getenv("T3_ACP_MCP_NODE") != "" {
 		return nil, problem("host_managed_mcp")
 	}
 	if e = checkSetupParent(home, filepath.Join(a.dir, "session.json"), !readOnly); e != nil {
 		return nil, e
 	}
-	out := result{"target": "assistant-" + client, "client": client, "state": "checked", "session_tools": "unknown", "fallback": "subqcl"}
+	out := result{"target": "assistant-" + client, "client": client, "state": "checked", "session_tools": "unknown", "fallback": a.cli(), "site": a.site}
 	changes := []change{}
+	if paths.skill == "" {
+		if !local {
+			return nil, problem("feature_not_supported")
+		}
+		skill = false
+		out["skill"] = "host_managed"
+	}
 	if skill {
 		if e = checkSetupParent(home, paths.skill, !readOnly); e != nil {
 			return nil, e
@@ -406,7 +456,7 @@ func (a app) setupClient(action, client string) (result, error) {
 		if e != nil {
 			return nil, e
 		}
-		data, e := mcpConfig(client, b, exe)
+		data, e := a.mcpConfig(client, b, exe)
 		if e != nil {
 			return nil, e
 		}
@@ -415,16 +465,17 @@ func (a app) setupClient(action, client string) (result, error) {
 		}
 		if readOnly && (!bytes.Equal(b, data) || ensureNative(exe, bin, false) != nil) {
 			out["state"] = "repair_required"
-			out["next"] = "subqcl mcp repair --client " + client
+			out["next"] = a.cli() + " mcp repair --client " + client
 			return out, nil
 		}
 		if e = ensureNative(exe, bin, !readOnly); e != nil {
 			return nil, e
 		}
-		count, e := checkMCP(exe)
+		count, e := a.checkMCP(exe)
 		if e != nil {
 			return nil, e
 		}
+		out["server_name"] = a.mcpName()
 		out["executable"] = exe
 		out["mcp"] = "handshake_and_read_verified"
 		out["tools"] = count

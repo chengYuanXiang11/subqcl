@@ -129,10 +129,16 @@ class ReleaseTests(unittest.TestCase):
     def test_bundle(self):
         with ZipFile(release["SITE"]) as archive:
             self.assertEqual(archive.read("version.txt").decode(), version)
-            self.assertEqual(len(archive.namelist()), 25)
+            expected = {"version.txt", "docs/INSTALL.md", "docs/INSTALL.en.md",
+                        "downloads/subqcl/manifest.json", "downloads/subqcl/SHA256SUMS"}
+            for target in ("darwin-arm64", "darwin-amd64", "linux-arm64", "linux-amd64", "windows-amd64"):
+                ext = ".zip" if target.startswith("windows") else ".tar.gz"
+                expected.add("downloads/subqcl/subqcl-" + target + ext)
             for file in (release["ROOT"] / "skill").rglob("*.md"):
                 path = "skills/subqcl/" + str(file.relative_to(release["ROOT"] / "skill"))
+                expected.add(path)
                 self.assertEqual(archive.read(path), file.read_bytes())
+            self.assertCountEqual(archive.namelist(), expected)
 
 
 if __name__ == "__main__":

@@ -20,6 +20,7 @@ func TestOfflineLauncher(t *testing.T) {
 	const old = `[{"id":"keep","apiKey":"original-private"}]`
 	a, path := targetFixture(t, "workbuddy", old)
 	a.site = origin
+	a.dir = stateDir(os.Getenv("HOME"), a.site)
 	res, err := a.installTarget(55, "workbuddy", fixtureModel, testConfigKey)
 	if err != nil {
 		t.Fatal(err)

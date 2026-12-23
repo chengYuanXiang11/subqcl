@@ -1,25 +1,27 @@
-# TOK 助手 0.7.0 · 开发站
+# TOK 助手 0.8.0
 
-保留用户交代的任务。安装只连接助手，不更改模型或密钥，不发起付费推理。只问方法时直接说明。
+保留原任务。安装仅连接助手，不切换模型、不改密钥、不调用付费模型。
 
-## 1. 复用或安装
+## 1. 检查与安装
 
-核对站点 https://subaihubda.koudingvip.com 和当前客户端。已有相同账号连接时复用。已有远程 OAuth 走第 3 节。支持本机命令时使用 CLI 与本地 tok-local。仅在请求安装或更新时安装组件。
+按接入指令核对站点。默认 https://tok.my。若指令明确指定环境，将相同参数放在下文每条 subqcl 命令的子命令前，使用该站点和相应的本地 MCP 名称。任何站点不一致都停止，不切换账号或回退到其他环境。复用同站点同账号的连接，已有远程 OAuth 走第 3 节。
 
-用 subqcl --help 核对站点和版本。本版要求 0.7.0。缺失或版本不符时，按用户的安装或更新请求运行 `npm install -g subqcl@0.7.0-beta.0 --include=optional --ignore-scripts --registry=https://registry.npmjs.org/`。无 Node 时用同站点 /downloads/subqcl/manifest.json 对应原生包并校验 SHA-256。执行 `subqcl install --client <client>`，按实际宿主选择 workbuddy、codex、claude、opencode、gemini 或 cursor。该命令安装配套 Skill 和本地 MCP。遇到 host_managed_mcp 时，先用 `subqcl skills install --client codex` 安装 Skill，再用宿主管理工具注册 MCP。核对当前会话 tok-local 的 gateway_status.version 为 0.7.0。版本不符或工具缺失时只用已核实的 CLI 继续，不用旧工具。
+有本机命令时，用 subqcl --help 检查站点和版本。缺失或旧版本且用户要求安装时执行 `npm install -g subqcl@0.8.0-beta.0 --include=optional --ignore-scripts --registry=https://registry.npmjs.org/`。无 Node 时用本站 /downloads/subqcl/manifest.json 匹配平台并校验 SHA-256。不要降级。
 
-## 2. 本机设备授权
+按 subqcl install --help 识别当前宿主，执行 subqcl install --client <client>。区分 codex 与 codex-desktop、claude 与 claude-desktop。其他宿主见 [客户端说明](/skills/subqcl/clients/hosts.md)。host_managed_mcp 时用 subqcl skills install --client codex 安装 Skill，再用宿主管理入口注册。核对本地 tok-local（指定站点时以 --help 返回为准）的 gateway_status.version 与 site。未加载时只用核实过的 CLI 继续，不能报告 MCP 已可用。
 
-先执行 subqcl status。authorized 直接继续，authorization_pending 复用原申请。只有用户要求连接且 not_authorized 时才执行 subqcl login --start。
+## 2. 本机授权
 
-先在聊天展示 [打开 TOK 授权页](verification_uri_complete)，另附备用地址 verification_uri（https://subaihubda.koudingvip.com/devices）、配对码 user_code、期限 expires_at。使用本次返回值。打不开时请本人打开备用地址输入配对码，核对设备和权限，点「确认授权」。不得索取验证码、密钥或回调地址。
+先执行 subqcl status。authorized 直接继续，authorization_pending 复用申请，只有 not_authorized 且本人要求连接时执行 subqcl login --start。
 
-消息能即时送达时执行 subqcl login --resume。无法即时展示时先结束本轮，用户返回后核对原申请再继续。device_busy 时回到已有进程，过期或拒绝就停止，只有本人要求时重新配对。已授权且本地 MCP 暂未加载时可用 CLI 继续原查询。
+立即展示 [打开 TOK 授权页](verification_uri_complete)，另附 verification_uri、配对码 user_code、当地期限 expires_at。使用本次返回值。请本人在自己的浏览器确认，不代操作，不索取任何凭据或回调地址。
 
-## 3. 仅远程入口
+消息可即时送达时执行 subqcl login --resume 一次。无法即时送达时先结束本轮，用户返回后核对原申请再继续。device_busy 回到已有进程，过期或拒绝则停止。完成后用 subqcl status 和 subqcl me 复核。
 
-没有本地命令时可连接 https://subaihubda.koudingvip.com/mcp（Streamable HTTP）。用宿主 OAuth 完成一次授权。检查 connection_status。若会话未加载工具，保留原任务并提示新开会话，不另起登录。
+## 3. 远程授权
+
+使用本站 /mcp（Streamable HTTP）与宿主原生 OAuth。本人授权后检查 connection_status。工具未加载时提示本人在同一客户端重连或新开会话，保留任务，不重新申请。
 
 ## 4. 完成原任务
 
-查余额用 wallet，权限不足且有 balance 时仅报告其可见字段。今天分模型消费用 report，group_by=model，报告 actual_cost 美元，usage 只查合计。失败或缺权限逐项说明。只安装时无需查询。后续模型操作按 [Skill](/skills/subqcl/SKILL.md) 读取对应章节。
+按[展示规范](/skills/subqcl/references/presentation.md)输出。只安装时不查询。按需用 wallet 查余额，缺权限时仅报告 balance 的可见字段。今日分模型消费使用 report、group_by=model 和 actual_cost 美元，usage 仅查合计。缺失数据注明原因。后续明确请求配置模型时按 [Skill](/skills/subqcl/SKILL.md) 操作。

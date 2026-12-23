@@ -13,7 +13,7 @@ func (a app) clientToken(id int64, target, path string) string {
 		return a.selectedToken
 	}
 	// Reuse a rotated reference only if this exact profile still matches.
-	if target == "codex" || target == "opencode" {
+	if isCodex(target) || target == "opencode" {
 		list, e := a.snapshots()
 		if e == nil {
 			for _, r := range list {
@@ -32,7 +32,7 @@ func (a app) validCredentialPath(s snapshot) bool {
 		return true
 	}
 	suffix, ok := strings.CutPrefix(s.Token, path+"."+s.Target+".")
-	return ok && (s.Target == "opencode" || s.Target == "codex") && idPattern.MatchString(suffix)
+	return ok && (s.Target == "opencode" || isCodex(s.Target)) && idPattern.MatchString(suffix)
 }
 
 // Only the matching, managed configuration can authorize a replacement.
@@ -57,7 +57,7 @@ func (a app) rotationSource(target, binding string) (*snapshot, error) {
 		if e != nil || file != r.ConfigPath {
 			return nil, configConflict
 		}
-		if (target == "codex" || target == "opencode") && !a.validCredentialPath(r) {
+		if (isCodex(target) || target == "opencode") && !a.validCredentialPath(r) {
 			return nil, configUnsafe
 		}
 		for _, f := range r.Files {
@@ -177,7 +177,7 @@ func (a app) replaceCredential(prior snapshot, id int64, secret string) (result,
 			return nil, configConflict
 		}
 		after = []byte(strings.Join(lines, "\n"))
-	case "codex", "opencode":
+	case "codex", "codex-desktop", "opencode":
 		// Never overwrite a shared token. A fresh per-target reference makes
 		// rotation and rollback independent of other clients using the same ID.
 		if !a.validCredentialPath(prior) {
@@ -189,7 +189,9 @@ func (a app) replaceCredential(prior snapshot, id int64, secret string) (result,
 			if _, err := os.Lstat(token); !os.IsNotExist(err) {
 				return nil, configConflict
 			}
-			if prior.Target == "codex" {
+			if prior.Target == "codex-desktop" {
+				after, e = desktopSettings(old, a.site, token, prior.Token)
+			} else if prior.Target == "codex" {
 				if _, _, e = codexSettings(old, a.site, prior.Model, prior.Token); e != nil {
 					return nil, e
 				}

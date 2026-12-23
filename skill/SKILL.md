@@ -9,6 +9,8 @@ description: 使用个人 TOK 查余额、用量、账单和模型价格，接�
 
 用宿主实际提供的工具。CLI 与本地 tok-local 共享设备授权。远程 tok 只用当前 OAuth 工具，不能操作本机文件。配置和排障始终绑定用户选中的客户端与密钥，禁止用 Shell 变量、其他客户端或同名 Key 替代。不要在聊天中展示凭据。
 
+先核对站点和当前宿主，单独确认用户实际要配置的目标。默认连接 tok.my。明确指定其他环境时，所有命令（包括授权等待、备份与恢复）都沿用本次参数，只复用同站点同账号的连接。工具站点或版本不匹配时停止使用该工具，不跨站回退。按[展示规范](references/presentation.md)给出结果。
+
 ## 按当前任务只读对应说明
 
 - 登录、权限或缺少模块 → [账户](references/account.md)
@@ -20,6 +22,6 @@ description: 使用个人 TOK 查余额、用量、账单和模型价格，接�
 - 卡住、模型不可用、502 或测试 → [诊断](references/diagnosis.md)
 - 还原配置 → [恢复](references/recovery.md)
 
-需要本地接入时再读对应客户端说明：[WorkBuddy](clients/workbuddy.md)、[Codex](clients/codex.md)、[Claude Code](clients/claude.md)、[OpenCode](clients/opencode.md)、[Cursor](clients/cursor.md)、[Gemini CLI](clients/gemini.md)。
+需要本地接入时再读对应客户端说明：[WorkBuddy](clients/workbuddy.md)、[Codex](clients/codex.md)、[Claude Code](clients/claude.md)、[OpenCode](clients/opencode.md)、[Cursor](clients/cursor.md)、[Gemini CLI](clients/gemini.md)、[桌面端、编辑器及其他宿主](clients/hosts.md)。
 
 模块权限由服务端判断。未授权时只补所需模块。已授权的本地直连新增、换钥会在实际改变后自动测试一次，可能收费。无需重复实测。工具成功返回不保证业务成功，按实际证据报告结果和未完成项。

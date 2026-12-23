@@ -83,7 +83,7 @@ func (a app) snapshots() ([]snapshot, error) {
 
 // Keep a private, versioned copy of this native binary. The launcher works
 // after npm uninstall and never looks up a program on the user's PATH.
-func offlineLauncher(dir, id string) (string, error) {
+func (a app) offlineLauncher(dir, id string) (string, error) {
 	exe, e := os.Executable()
 	if e != nil {
 		return "", storage
@@ -119,9 +119,10 @@ func offlineLauncher(dir, id string) (string, error) {
 		}
 	}
 	path := filepath.Join(dir, "restore-"+id+ext)
-	script := "#!/bin/sh\nset -eu\ncd -P -- \"$(/usr/bin/dirname -- \"$0\")\"\nexec ./" + name + " rollback --id " + id + "\n"
+	rollback := " " + strings.Join(a.scopedArgs("rollback"), " ") + " --id " + id
+	script := "#!/bin/sh\nset -eu\ncd -P -- \"$(/usr/bin/dirname -- \"$0\")\"\nexec ./" + name + rollback + "\n"
 	if runtime.GOOS == "windows" {
-		script = "@echo off\r\nsetlocal DisableDelayedExpansion\r\n\"%~dp0" + name + "\" rollback --id " + id + "\r\npause\r\n"
+		script = "@echo off\r\nsetlocal DisableDelayedExpansion\r\n\"%~dp0" + name + "\"" + rollback + "\r\npause\r\n"
 	}
 	if e = commitConfig(path, nil, nil, []byte(script)); e != nil {
 		return "", e
@@ -165,11 +166,8 @@ func (a app) applyChanges(out result, token string, changes []change) (result, e
 			}
 		}
 		if strings.HasPrefix(target, "assistant-") && filepath.Ext(c.path) == ".json" {
-			field := "mcpServers"
-			if target == "assistant-opencode" {
-				field = "mcp"
-			}
-			if m, e := mcpDigest(c.after, field); e == nil && m != "" {
+			field := mcpField(strings.TrimPrefix(target, "assistant-"))
+			if m, e := a.mcpDigest(c.after, field); e == nil && m != "" {
 				f.MCPField = field
 				f.MCPDigest = m
 			}
@@ -201,7 +199,7 @@ func (a app) applyChanges(out result, token string, changes []change) (result, e
 			s.TokenDigest = digest(b)
 		}
 	}
-	launcher, e := offlineLauncher(dir, s.ID)
+	launcher, e := a.offlineLauncher(dir, s.ID)
 	if e != nil {
 		return nil, e
 	}
@@ -240,7 +238,7 @@ func (a app) applyChanges(out result, token string, changes []change) (result, e
 	out["changed"] = true
 	out["backup_id"] = s.ID
 	out["restore_file"] = s.Launcher
-	out["rollback"] = "subqcl rollback --id " + s.ID
+	out["rollback"] = a.cli() + " rollback --id " + s.ID
 	out["file_verified"] = true
 	return out, nil
 }
@@ -283,11 +281,11 @@ func (a app) restoreFiles(files []recoveryFile) error {
 		if digest(now) != f.After {
 			// Claude and other hosts update account/UI state on launch. Never replace
 			// their current document with a stale snapshot when only our entry changed.
-			current, err := mcpDigest(now, f.MCPField)
+			current, err := a.mcpDigest(now, f.MCPField)
 			if err != nil {
 				return err
 			}
-			previous, err := mcpDigest(old, f.MCPField)
+			previous, err := a.mcpDigest(old, f.MCPField)
 			if err != nil {
 				return err
 			}
@@ -297,7 +295,7 @@ func (a app) restoreFiles(files []recoveryFile) error {
 			if current != f.MCPDigest {
 				return configConflict
 			}
-			old, err = restoreMCPEntry(now, old, f.MCPField)
+			old, err = a.restoreMCPEntry(now, old, f.MCPField)
 			if err != nil {
 				return err
 			}
@@ -398,16 +396,19 @@ func (a app) recovery(args []string) (result, error) {
 	return nil, problem("backup_not_found")
 }
 
-func mcpDigest(raw []byte, field string) (string, error) {
+func (a app) mcpDigest(raw []byte, field string) (string, error) {
 	doc, e := configObject(raw)
 	if e != nil {
 		return "", e
+	}
+	if field == "mcp.servers" {
+		return a.mcpDigest(doc["mcp"], "servers")
 	}
 	rows, e := configObject(doc[field])
 	if e != nil {
 		return "", e
 	}
-	entry, ok := rows["tok-local"]
+	entry, ok := rows[a.mcpName()]
 	if !ok {
 		return "", nil
 	}
@@ -421,7 +422,7 @@ func mcpDigest(raw []byte, field string) (string, error) {
 	}
 	return digest(canonical), nil
 }
-func restoreMCPEntry(now, old []byte, field string) ([]byte, error) {
+func (a app) restoreMCPEntry(now, old []byte, field string) ([]byte, error) {
 	doc, e := configObject(now)
 	if e != nil {
 		return nil, e
@@ -429,6 +430,18 @@ func restoreMCPEntry(now, old []byte, field string) ([]byte, error) {
 	prev, e := configObject(old)
 	if e != nil {
 		return nil, e
+	}
+	if field == "mcp.servers" {
+		nested, err := a.restoreMCPEntry(doc["mcp"], prev["mcp"], "servers")
+		if err != nil {
+			return nil, err
+		}
+		if string(bytes.TrimSpace(nested)) == "{}" && prev["mcp"] == nil {
+			delete(doc, "mcp")
+		} else {
+			doc["mcp"] = nested
+		}
+		return formattedJSON(doc)
 	}
 	rows, e := configObject(doc[field])
 	if e != nil {
@@ -438,10 +451,10 @@ func restoreMCPEntry(now, old []byte, field string) ([]byte, error) {
 	if e != nil {
 		return nil, e
 	}
-	if v, ok := before["tok-local"]; ok {
-		rows["tok-local"] = v
+	if v, ok := before[a.mcpName()]; ok {
+		rows[a.mcpName()] = v
 	} else {
-		delete(rows, "tok-local")
+		delete(rows, a.mcpName())
 	}
 	if len(rows) == 0 && prev[field] == nil {
 		delete(doc, field)

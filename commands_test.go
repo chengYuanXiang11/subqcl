@@ -133,7 +133,7 @@ func TestCommandErrorsGuideWithoutEchoingInput(t *testing.T) {
 		if err != problem("invalid_arguments") {
 			t.Fatalf("expected argument error, got %v", err)
 		}
-		body := commandError(name, err)
+		body := (app{site: origin}).commandError(name, err)
 		raw, _ := json.Marshal(body)
 		if strings.Contains(string(raw), "private-input") {
 			t.Fatal("echoed untrusted input")
@@ -152,7 +152,7 @@ func TestCommandErrorsGuideWithoutEchoingInput(t *testing.T) {
 			t.Fatal("invalid models example")
 		}
 	}
-	if len(commandError("chat", network)) != 1 {
+	if len((app{site: origin}).commandError("chat", network)) != 1 {
 		t.Fatal("network errors are not usage errors")
 	}
 }

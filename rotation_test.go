@@ -10,7 +10,7 @@ import (
 )
 
 func TestRotateAndRestore(t *testing.T) {
-	for _, target := range []string{"workbuddy", "opencode", "codex", "claude", "env", "project"} {
+	for _, target := range []string{"workbuddy", "opencode", "codex", "codex-desktop", "claude", "env", "project"} {
 		t.Run(target, func(t *testing.T) {
 			original := ""
 			if target == "workbuddy" {
@@ -65,7 +65,7 @@ func TestRotateAndRestore(t *testing.T) {
 					t.Fatal("lost user setting")
 				}
 			}
-			if target == "codex" || target == "opencode" {
+			if isCodex(target) || target == "opencode" {
 				if string(readPrivateConfig(t, prior.Token)) != testConfigKey || string(readPrivateConfig(t, current.Token)) != newSecret {
 					t.Fatal("mutated shared token")
 				}

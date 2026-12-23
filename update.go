@@ -123,7 +123,7 @@ func (a app) update(args []string) (result, error) {
 	}
 	out["changed"] = true
 	out["state"] = "updated"
-	out["next"] = fmt.Sprintf("subqcl install --client <client>  (%s)", remote)
+	out["next"] = fmt.Sprintf(a.cli()+" install --client <client>  (%s)", remote)
 	return out, nil
 }
 

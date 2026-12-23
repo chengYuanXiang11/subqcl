@@ -19,11 +19,11 @@ import (
 	"time"
 )
 
-const version = "0.7.0"
+const version = "0.8.0"
 
-// Fixed for each release. Never take a credential destination from a project,
+// Default site for the standalone client. Never take a credential destination from a project,
 // an environment variable or the server's token response.
-var origin = "https://subaihubda.koudingvip.com"
+var origin = productionSite
 
 type app struct {
 	keyName        string
@@ -355,7 +355,7 @@ func (a app) run(args []string) (out result, err error) {
 		switch args[0] {
 		case "install", "setup", "skills", "mcp", "update":
 			if len(args) == 2 && args[1] == "--help" {
-				return result{"usage": []string{"install --client <name>", "setup --client <name>", "skills install|sync --client <name>", "mcp install|repair|check --client <name>", "update [--check]"}}, nil
+				return result{"clients": localClients, "usage": []string{"install --client <name>", "setup --client <name>", "skills install|sync --client <name>", "mcp install|repair|check --client <name>", "update [--check]"}}, nil
 			}
 			if args[0] == "update" {
 				return a.update(args[1:])
@@ -447,7 +447,7 @@ func (a app) run(args []string) (out result, err error) {
 		return spec.help(args[0]), nil
 	}
 	if len(args) == 0 || args[0] == "--help" {
-		return result{"commands": commandNames(), "site": a.site, "version": version, "help": "subqcl <command> --help"}, nil
+		return result{"commands": commandNames(), "site": a.site, "version": version, "help": "subqcl [--env prod|dev|pre] <command> --help", "default_site": productionSite, "local_mcp": a.mcpName()}, nil
 	}
 	action := args[0]
 	if len(args) == 1 {
@@ -622,8 +622,13 @@ func main() {
 		fmt.Fprintln(os.Stderr, `{"error":"private_store_unavailable"}`)
 		os.Exit(1)
 	}
-	a := app{site: origin, dir: filepath.Join(home, ".config", "subqcl"), client: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	if len(os.Args) == 2 && os.Args[1] == "mcp" {
+	site, args, err := selectSite(os.Args[1:])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, `{"error":"invalid_environment","usage":"subqcl [--env prod|dev|pre] <command>"}`)
+		os.Exit(1)
+	}
+	a := app{site: site, dir: stateDir(home, site), client: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	if len(args) == 1 && args[0] == "mcp" {
 		if e := a.serve(); e != nil {
 			fmt.Fprintln(os.Stderr, "mcp stopped")
 			os.Exit(1)
@@ -631,7 +636,7 @@ func main() {
 		return
 	}
 	a.loginProgress = os.Stdout
-	args := os.Args[1:]
+
 	if len(args) == 2 && args[1] == "-" {
 		buf, e := io.ReadAll(io.LimitReader(os.Stdin, 131073))
 		if e != nil || len(buf) > 131072 {
@@ -641,7 +646,7 @@ func main() {
 	}
 	out, err := a.run(args)
 	if err != nil {
-		json.NewEncoder(os.Stderr).Encode(commandError(args[0], err))
+		json.NewEncoder(os.Stderr).Encode(a.commandError(args[0], err))
 		os.Exit(1)
 	}
 	json.NewEncoder(os.Stdout).Encode(out)
