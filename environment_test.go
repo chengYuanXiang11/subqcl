@@ -53,7 +53,7 @@ func TestScopedMCP(t *testing.T) {
 				if e != nil || out["server_name"] != a.mcpName() || out["mcp"] != "handshake_and_read_verified" {
 					t.Fatal(site, e, out)
 				}
-				if check, err := a.run([]string{"mcp", "check", "--client", client}); err != nil || check["tools"] != len(commands) {
+				if check, err := a.run([]string{"mcp", "check", "--client", client}); err != nil || check["tools"] != publicToolCount() {
 					t.Fatal(err, check)
 				}
 				prior := data

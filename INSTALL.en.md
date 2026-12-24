@@ -1,4 +1,4 @@
-# TOK assistant 0.11.1
+# TOK assistant 0.12.0
 
 Setup alone must not change models or keys or run paid requests.
 
@@ -6,7 +6,7 @@ Setup alone must not change models or keys or run paid requests.
 
 Default to https://tok.my. Keep any explicit environment flags before all subcommands. Stop on site mismatch. Reuse existing remote OAuth per section 3.
 
-Run subqcl --help initially or on account/site/client changes. If requested and missing or old, run `npm install -g subqcl@0.11.1 --include=optional --ignore-scripts --registry=https://registry.npmjs.org/`. Without Node use /downloads/subqcl/manifest.json and verify SHA-256. Do not downgrade.
+Run subqcl --help initially or on account/site/client changes. If requested and missing or old, run `npm install -g subqcl@0.12.0 --include=optional --ignore-scripts --registry=https://registry.npmjs.org/`. Without Node use /downloads/subqcl/manifest.json and verify SHA-256. Do not downgrade.
 
 Connect with subqcl setup --client <client>. Install only with subqcl install --client <client>. Distinguish codex from codex-desktop and claude from claude-desktop. Use subqcl install --help only for unknown hosts. For host_managed_mcp use subqcl skills install --client codex and the host's own MCP manager. Check gateway_status.version and site on tok-local or the server named by --help. Continue via verified CLI if tools have not loaded. Report that limitation.
 

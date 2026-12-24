@@ -9,6 +9,7 @@ import (
 )
 
 var shortcuts = map[string]string{
+	"admin execute": "admin_execute",
 	"admin catalog": "admin_catalog", "admin request": "admin_request", "admin create-user": "admin_create_user",
 	"models probe":   "model_probe",
 	"billing export": "billing_export", "account overview": "account_overview", "models offers": "model_offers", "models compare": "model_compare",
@@ -33,6 +34,9 @@ func commandName(args []string) string {
 func normalizeCommands(args []string) ([]string, error) {
 	if len(args) < 2 {
 		return args, nil
+	}
+	if args[0] == "admin" && shortcuts["admin "+args[1]] == "" {
+		return adminShortcut(args)
 	}
 	alias := args[0] + " " + args[1]
 	name := shortcuts[alias]
@@ -111,7 +115,7 @@ func outputArgs(args []string) ([]string, string, error) {
 }
 
 func permissionNames(scopes []string) []string {
-	labels := map[string]string{"me": "查看账号信息", "balance": "查看账户余额", "usage": "查看用量", "records": "查看消费明细", "keys": "查看密钥摘要", "models": "查询模型和报价", "finance": "查看信用额度和充值记录", "key_module": "管理 API 密钥", "paid_chat": "通过助手发起付费对话"}
+	labels := map[string]string{"admin_access": "已开放管理权限", "me": "查看账号信息", "balance": "查看账户余额", "usage": "查看用量", "records": "查看消费明细", "keys": "查看密钥摘要", "models": "查询模型和报价", "finance": "查看信用额度和充值记录", "key_module": "管理 API 密钥", "paid_chat": "通过助手发起付费对话"}
 	names := []string{}
 	var finance, usage bool
 	for _, s := range scopes {

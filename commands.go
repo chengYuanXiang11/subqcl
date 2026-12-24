@@ -71,7 +71,8 @@ var commands = map[string]command{
 	"records":           {"查询本人脱敏用量明细，每页 100 条。时间用 RFC3339，默认上海时间今天。", filters + " page:int", true, false},
 	"report":            {"按 model/key/endpoint/group/day 汇总费用，支持 baseline_start 和 baseline_end 对比。", filters + " group_by baseline_start baseline_end", true, false},
 	"export":            {"仅在用户要求时导出本机脱敏明细 CSV。", filters, true, true},
-	"admin_catalog":     {"管理员查询当前服务端注册的管理接口，按 search 过滤、page 翻页。最终权限由管理后台核验。", "search page:int", true, false},
+	"admin_catalog":     {"管理员查询当前服务端注册的管理接口，按 search 过滤、page 翻页。最终权限由管理后台核验。", "search page:int operation", true, false},
+	"admin_execute":     {"按管理目录的操作名和参数执行。只接受明确请求，默认需设备管理权限。preview=true 只预览，request_id 用于去重。params 为 path、query、body 对象组成的 JSON 字符串，禁止凭据。", "!operation params preview:boolean request_id", true, true},
 	"admin_request":     {"按目录原样传 operation。params 可选 JSON 字符串，含 path、query、body 对象，仅非敏感预填项。本人在站内核对执行，结果留在网页。", "!operation params", true, true},
 	"admin_create_user": {"管理员发起新建用户，邮箱和用户名可选。密码、角色和最终确认仅在原站新建用户表单填写。", "email username", true, true},
 	"admin_credit":      {"管理员提出给普通用户增加余额。amount 是美元字符串，需本人在站点二次确认。", "!target_id:int !amount", true, true},
@@ -149,6 +150,11 @@ func (a app) commandError(name string, err error) result {
 		out["next_action"] = "gateway_status"
 	case "configuration_changed", "snapshot_required":
 		out["hint"] = "请用 " + a.cli() + " gateway status 核对目标、恢复点和文件状态，禁止读取原始配置或环境变量。"
+	case "admin_access_required":
+		out["manage"] = a.site + "/profile/devices"
+		out["hint"] = "请管理员本人在设备管理中为当前设备开启「开放管理权限」。只查看接口目录无需开启。"
+	case "admin_web_required":
+		out["hint"] = "此操作需在管理后台完成敏感步骤，未获准时不要尝试其他入口。"
 	case "admin_required":
 		out["hint"] = "当前操作需要管理员账号。用 me 核对当前身份，不能根据设备权限推断。"
 	case "operation_unavailable":
@@ -200,12 +206,15 @@ func (a app) commandError(name string, err error) result {
 	return out
 }
 
-func commandNames() []string {
-	names := []string{"admin catalog", "admin request", "admin create-user", "models probe", "billing export", "billing export --wait", "account overview", "models compare", "gateway doctor", "ccswitch status", "ccswitch import --dry-run", "docs --json", "models offers", "install", "setup", "skills install", "skills sync", "mcp install", "mcp repair", "mcp check", "update --check", "update --client", "update --later", "update --skip", "gateway connect", "gateway rotate", "gateway diagnose", "gateway probe", "gateway verify", "gateway disconnect", "gateway check", "gateway remember", "gateway status", "backup list", "rollback", "doctor", "permissions", "update", "uninstall", "login --wait", "login --start", "login --resume", "mcp"}
+func commandNames(admin bool) []string {
+	names := []string{"models probe", "billing export", "billing export --wait", "account overview", "models compare", "gateway doctor", "ccswitch status", "ccswitch import --dry-run", "docs --json", "models offers", "install", "setup", "skills install", "skills sync", "mcp install", "mcp repair", "mcp check", "update --check", "update --client", "update --later", "update --skip", "gateway connect", "gateway rotate", "gateway diagnose", "gateway probe", "gateway verify", "gateway disconnect", "gateway check", "gateway remember", "gateway status", "backup list", "rollback", "doctor", "permissions", "update", "uninstall", "login --wait", "login --start", "login --resume", "mcp"}
 	for name := range commands {
-		if !strings.HasPrefix(name, "login_") {
+		if !strings.HasPrefix(name, "login_") && (admin || !adminTool(name)) {
 			names = append(names, name)
 		}
+	}
+	if admin {
+		names = append(names, adminNames()...)
 	}
 	sort.Strings(names)
 	return names
@@ -323,7 +332,7 @@ func (a app) execute(op string, in result, s *session) (result, error) {
 			return nil, problem("empty_completion")
 		}
 	}
-	if strings.HasPrefix(op, "admin_") && commands[op].mutating {
+	if adminTool(op) && op != "admin_execute" && commands[op].mutating {
 		id, ok := out["request_id"].(string)
 		if !ok || !idPattern.MatchString(id) || out["state"] != "confirmation_required" {
 			return nil, protocol
@@ -393,6 +402,7 @@ func (a app) server() *mcp.Server {
 			return &mcp.CallToolResult{IsError: err != nil, Content: []mcp.Content{&mcp.TextContent{Text: string(b)}}}, nil
 		})
 	}
+	server.AddReceivingMiddleware(a.filterTools)
 	return server
 }
 func (a app) serve() error {

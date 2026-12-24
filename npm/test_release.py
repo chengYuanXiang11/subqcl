@@ -151,7 +151,7 @@ class ReleaseTests(unittest.TestCase):
                 self.assertLess(len(text), 3000)
                 self.assertIn("/docs/tok", text)
             self.assertIn("不要在聊天中展示凭据", skill)
-            for feature in ("display_name", "role", "admin_catalog", "admin_request", "admin_create_user"):
+            for feature in ("display_name", "role", "admin_catalog", "admin_execute"):
                 self.assertIn(feature, skill)
                 self.assertIn(feature, rules)
             for path in ("cli.json", "mcp.json", "openapi.json", "ai.json", "INSTALL.md"):

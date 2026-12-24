@@ -17,6 +17,11 @@ import (
 func TestMCPAndCLIShareOneIdentity(t *testing.T) {
 	var calls int
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/device/me" {
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(`{"id": 12,"role":"user"}`))
+			return
+		}
 		if r.URL.Path != "/api/v1/device/actions/keys" || r.Header.Get("Authorization") != "Bearer "+testToken("a") {
 			t.Error("wrong scope or destination")
 		}
@@ -50,7 +55,7 @@ func TestMCPAndCLIShareOneIdentity(t *testing.T) {
 	}
 	defer client.Close()
 	list, err := client.ListTools(ctx, nil)
-	if err != nil || len(list.Tools) != len(commands) {
+	if err != nil || len(list.Tools) != publicToolCount() {
 		t.Fatal("bad MCP tools", err)
 	}
 	for _, step := range []struct {

@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const version = "0.11.1"
+const version = "0.12.0"
 
 // Default site for the standalone client. Never take a credential destination from a project,
 // an environment variable or the server's token response.
@@ -120,7 +120,7 @@ func (a app) send(req *http.Request, out any) error {
 		}
 		if json.Unmarshal(raw, &fail) == nil {
 			switch fail.Error {
-			case "empty_completion", "incomplete_completion", "probe_plan_invalid", "probe_scope_too_large", "list_changed", "export_not_found", "export_expired", "key_module_required", "operation_limit", "test_not_available", "configuration_changed", "probe_budget_exceeded", "gateway_timeout", "gateway_invalid_request", "protocol_mismatch", "model_unavailable", "protocol_unverified", "capabilities_unavailable", "key_disabled", "key_expired", "key_quota_exhausted", "key_rejected", "ip_restricted", "insufficient_balance", "subscription_expired", "group_unavailable", "gateway_forbidden", "gateway_unavailable", "invalid_model_list", "pricing_unavailable", "operation_failed", "invalid_request", "admin_required", "operation_unavailable", "use_admin_create_user", "target_unavailable", "unknown_action", "authorization_pending", "slow_down", "access_denied", "expired_token", "access_expired", "insufficient_scope", invalid, "verification_unavailable":
+			case "empty_completion", "incomplete_completion", "probe_plan_invalid", "probe_scope_too_large", "list_changed", "export_not_found", "export_expired", "key_module_required", "operation_limit", "test_not_available", "configuration_changed", "probe_budget_exceeded", "gateway_timeout", "gateway_invalid_request", "protocol_mismatch", "model_unavailable", "protocol_unverified", "capabilities_unavailable", "key_disabled", "key_expired", "key_quota_exhausted", "key_rejected", "ip_restricted", "insufficient_balance", "subscription_expired", "group_unavailable", "gateway_forbidden", "gateway_unavailable", "invalid_model_list", "pricing_unavailable", "operation_failed", "invalid_request", "admin_required", "admin_access_required", "admin_web_required", "admin_operation_pending", "operation_unavailable", "use_admin_create_user", "target_unavailable", "unknown_action", "authorization_pending", "slow_down", "access_denied", "expired_token", "access_expired", "insufficient_scope", invalid, "verification_unavailable":
 				return fail.Error
 			}
 		}
@@ -276,6 +276,7 @@ func (a app) query(action string, s session) (result, error) {
 		Finance        bool     `json:"finance"`
 		KeyModule      bool     `json:"key_module"`
 		PaidChat       bool     `json:"paid_chat"`
+		AdminAccess    bool     `json:"admin_access"`
 		Available      string   `json:"available"`
 		Cash           string   `json:"cash_balance"`
 		Limit          string   `json:"credit_limit"`
@@ -364,6 +365,9 @@ func (a app) query(action string, s session) (result, error) {
 			if data.KeyModule {
 				scope = append(scope, "key_module")
 			}
+			if data.AdminAccess && data.Role == "admin" {
+				scope = append(scope, "admin_access")
+			}
 			if data.PaidChat {
 				scope = append(scope, "paid_chat")
 			}
@@ -377,6 +381,9 @@ func (a app) run(args []string) (out result, err error) {
 	const bad = problem("invalid_arguments")
 	if len(args) == 2 && args[0] == "docs" && args[1] == "--json" {
 		return a.reference(), nil
+	}
+	if len(args) == 2 && args[0] == "admin" && args[1] == "--help" {
+		return adminHelp(a)
 	}
 	var normalErr error
 	args, normalErr = normalizeCommands(args)
@@ -502,13 +509,13 @@ func (a app) run(args []string) (out result, err error) {
 				}}, nil
 		}
 		spec, ok := commands[args[0]]
-		if !ok {
+		if !ok || adminTool(args[0]) && !a.adminVisible() {
 			return nil, bad
 		}
 		return a.help(args[0], spec), nil
 	}
 	if len(args) == 0 || args[0] == "--help" {
-		return result{"commands": commandNames(), "site": a.site, "version": version, "help": "subqcl [--env prod|dev|pre] <command> --help", "default_site": productionSite, "local_mcp": a.mcpName(), "formats": []string{"json", "pretty", "table", "markdown"}}, nil
+		return result{"commands": commandNames(a.adminVisible()), "site": a.site, "version": version, "help": "subqcl [--env prod|dev|pre] <command> --help", "default_site": productionSite, "local_mcp": a.mcpName(), "formats": []string{"json", "pretty", "table", "markdown"}}, nil
 	}
 	action := args[0]
 	if len(args) == 1 {

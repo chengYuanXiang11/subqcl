@@ -241,7 +241,7 @@ func (a app) checkMCP(path string) (int, error) {
 	}
 	defer session.Close()
 	tools, e := session.ListTools(ctx, nil)
-	if e != nil || len(tools.Tools) != len(commands) {
+	if e != nil || (len(tools.Tools) != publicToolCount() && len(tools.Tools) != len(commands)) {
 		return 0, problem("mcp_discovery_failed")
 	}
 	seen := map[string]bool{}
@@ -251,7 +251,12 @@ func (a app) checkMCP(path string) (int, error) {
 		}
 		seen[tool.Name] = true
 	}
-	// Never initiate sign-in, read credentials, or call a model during install.
+	for name := range commands {
+		if !adminTool(name) && !seen[name] {
+			return 0, problem("mcp_discovery_failed")
+		}
+	}
+	// Never start a pairing or call a model during installation.
 	reply, e := session.CallTool(ctx, &mcp.CallToolParams{Name: "gateway_status", Arguments: result{}})
 	if e != nil || reply.IsError || len(reply.Content) != 1 {
 		return 0, problem("mcp_read_failed")

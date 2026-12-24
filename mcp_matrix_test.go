@@ -111,7 +111,7 @@ func TestMCPStdioMatrix(t *testing.T) {
 			t.Fatal("key_configure must document both targets and declare a write")
 		}
 	}
-	if len(covered) != len(commands) || len(covered) != len(list.Tools) {
+	if len(covered) != publicToolCount() || len(covered) != len(list.Tools) {
 		t.Fatalf("expected %d distinct tools, got %d out of %d", len(commands), len(covered), len(list.Tools))
 	}
 	call := func(name, args, wantError string, requests ...exchange) result {
@@ -353,6 +353,18 @@ func TestMCPStdioMatrix(t *testing.T) {
 	// A failed paid request must not be replayed or echo the upstream error.
 	const chat = `{"key_id":55,"model":"demo","prompt":"ping"}`
 	call("chat", chat, "service_unavailable", exchange{"actions/chat", chat, `{"error":"never-display"}`})
+	pending <- exchange{"me", "", `{"id":42,"role":"admin"}`}
+	list, err = client.ListTools(ctx, nil)
+	if err != nil || len(list.Tools) != len(commands) {
+		t.Fatal("admin discovery failed", err)
+	}
+	for _, tool := range list.Tools {
+		if adminTool(tool.Name) {
+			covered[tool.Name] = false
+		}
+	}
+	const adminPreview = `{"operation":"users.list","preview":true}`
+	check(call("admin_execute", adminPreview, "", exchange{"actions/admin_execute", adminPreview, `{"state":"preview"}`}), `{"state":"preview"}`)
 	const catalogResult = `{"operations":["GET /api/v1/admin/users"],"total":1,"more":false}`
 	check(call("admin_catalog", "{}", "", exchange{"actions/admin_catalog", "{}", catalogResult}), catalogResult)
 	for name, args := range map[string]string{"admin_create_user": "{}", "admin_request": `{"operation":"GET /api/v1/admin/users"}`} {

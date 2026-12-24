@@ -20,7 +20,7 @@ description: TOK 用法、账号、管理、余额、账单、模型比价、接
 - 账单 billing --kind summary，传 --start、--end（RFC3339）、--timezone。钱包支付加 --billing-type balance。保留覆盖警告，缺失不填零。
 - 导出 billing export 加筛选和 --wait。中断只续 billing export --export-id ID --wait。MCP 用 billing_export，按 poll_after_seconds 仅传 export_id 查进度。
 - 仅 meta.update.notify 为真时提醒，获准才更新。
-- 管理员用 admin_catalog 查接口、admin_request 提请，新建用 admin_create_user，须本人站内确认。
+- 管理员用 admin_catalog 查目录，admin_execute 复用设备管理授权。仅按明确要求写入。
 
 ## 接入和排障
 

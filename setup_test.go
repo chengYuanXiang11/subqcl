@@ -38,7 +38,7 @@ func TestSetupMatrix(t *testing.T) {
 				t.Fatal(e)
 			}
 			res, e := a.run([]string{"install", "--client", client})
-			if e != nil || res["tools"] != len(commands) || res["session_tools"] != "unknown" || res["changed"] != true {
+			if e != nil || res["tools"] != publicToolCount() || res["session_tools"] != "unknown" || res["changed"] != true {
 				t.Fatal(res, e)
 			}
 			if _, e := os.Lstat(a.path()); !os.IsNotExist(e) {
@@ -74,7 +74,7 @@ func TestSetupMatrix(t *testing.T) {
 				t.Fatal("lost another service")
 			}
 			checked, e := a.run([]string{"mcp", "check", "--client", client})
-			if e != nil || checked["tools"] != len(commands) {
+			if e != nil || checked["tools"] != publicToolCount() {
 				t.Fatal(e, checked)
 			}
 			again, e := a.run([]string{"install", "--client", client})

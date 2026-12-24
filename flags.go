@@ -136,6 +136,9 @@ func (a app) help(name string, s command) result {
 func (a app) reference() result {
 	docs := result{}
 	for name, s := range commands {
+		if adminTool(name) {
+			continue
+		}
 		d := a.help(name, s)
 		d["mutating"] = s.mutating
 		d["description"] = s.description
