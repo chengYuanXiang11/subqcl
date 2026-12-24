@@ -9,6 +9,7 @@ import (
 )
 
 var shortcuts = map[string]string{
+	"admin catalog": "admin_catalog", "admin request": "admin_request", "admin create-user": "admin_create_user",
 	"models probe":   "model_probe",
 	"billing export": "billing_export", "account overview": "account_overview", "models offers": "model_offers", "models compare": "model_compare",
 	"gateway doctor": "gateway_status", "ccswitch status": "ccswitch_status", "ccswitch import": "gateway_check",
@@ -99,7 +100,7 @@ func outputArgs(args []string) ([]string, string, error) {
 	case "json":
 	case "pretty", "table", "markdown":
 		switch commandName(out) {
-		case "account_overview", "wallet", "balance", "status", "permissions", "usage", "model_offers", "model_compare", "quotas", "gateway_status", "gateway_check", "ccswitch_status", "billing_export", "keys", "groups", "billing", "report", "available_models", "pricing", "models", "subscriptions", "recharges", "transactions", "records":
+		case "me", "account_overview", "wallet", "balance", "status", "permissions", "usage", "model_offers", "model_compare", "quotas", "gateway_status", "gateway_check", "ccswitch_status", "billing_export", "keys", "groups", "billing", "report", "available_models", "pricing", "models", "subscriptions", "recharges", "transactions", "records":
 		default:
 			return nil, "", problem("invalid_arguments")
 		}

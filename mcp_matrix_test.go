@@ -198,6 +198,7 @@ func TestMCPStdioMatrix(t *testing.T) {
 	check(call("status", "{}", "", status), authorized)
 	check(call("login_start", "{}", "", status), authorized)
 	check(call("me", "{}", "", exchange{"me", "", `{"id":42,"private":"never-display"}`}), `{"id":42}`)
+	check(call("me", "{}", "", exchange{"me", "", `{"id":42,"display_name":"Demo","role":"admin","email":"never-display","private":"never-display"}`}), `{"id":42,"display_name":"Demo","role":"admin"}`)
 
 	for _, invalid := range []struct{ name, args string }{
 		{"keys", `{"key":"never-display"}`}, {"models", `{"id":55}`},
@@ -352,6 +353,12 @@ func TestMCPStdioMatrix(t *testing.T) {
 	// A failed paid request must not be replayed or echo the upstream error.
 	const chat = `{"key_id":55,"model":"demo","prompt":"ping"}`
 	call("chat", chat, "service_unavailable", exchange{"actions/chat", chat, `{"error":"never-display"}`})
+	const catalogResult = `{"operations":["GET /api/v1/admin/users"],"total":1,"more":false}`
+	check(call("admin_catalog", "{}", "", exchange{"actions/admin_catalog", "{}", catalogResult}), catalogResult)
+	for name, args := range map[string]string{"admin_create_user": "{}", "admin_request": `{"operation":"GET /api/v1/admin/users"}`} {
+		req := exchange{"actions/" + name, args, `{"state":"confirmation_required","request_id":"0123456789abcdef0123456789abcdef"}`}
+		check(call(name, args, "", req), fmt.Sprintf(`{"state":"confirmation_required","url":"%s/device-review?request=0123456789abcdef0123456789abcdef"}`, server.URL))
+	}
 	const target = `{"target_id":9}`
 	call("admin_disable", target, "admin_required", exchange{"actions/admin_disable", target, `{"error":"admin_required"}`})
 	for _, name := range []string{"admin_credit", "admin_enable", "admin_disable"} {

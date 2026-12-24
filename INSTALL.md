@@ -24,7 +24,7 @@
 
 ## 4. 完成原任务
 
-先给结论，只列所需字段。只安装时不查询。已连接时，概况用 account_overview 一次获取账号、权限、授权期限、余额和今日分模型消费。用白话展示权限，不输出字段名。仅查余额用 wallet，缺权限时只展示 balance 的可见字段。今日分模型消费使用 report、group_by=model 和 actual_cost 美元，usage 仅查合计。缺失数据注明原因。用户要求接入业务项目时检查项目代码和服务端配置，保留原服务，安装助手不代表项目已接入。
+先给结论，只列所需字段。只安装时不查询。已连接时，概况用 account_overview 一次获取账号、权限、授权期限、余额和今日分模型消费。账号用显示名和 ID，角色只看 role，不按设备权限推断。用白话展示权限，不输出字段名。仅查余额用 wallet，缺权限时只展示 balance 的可见字段。今日分模型消费使用 report、group_by=model 和 actual_cost 美元，usage 仅查合计。缺失数据注明原因。用户要求接入业务项目时检查项目代码和服务端配置，保留原服务，安装助手不代表项目已接入。
 
 
 ## 更新
@@ -33,7 +33,7 @@
 
 ## 命令参考
 
-常规查询直接执行，不播报计划、不例行检查版本、查帮助或下载文档。使用已安装的本地 Skill，参数不明先查命令帮助或当前工具定义。仍不清楚或用户明确要求时，按[查询规则](/skills/subqcl/references/account.md)只读本站对应的公开文档，不带凭据。
+产品用法、业务规则和推理 API 示例优先按 Skill 查询官方手册（/docs/tok），用户限站时不跨站。个人数据直接查询，不播报计划、不例行检查版本、查帮助或下载文档。使用已安装的本地 Skill，参数不明先查命令帮助或当前工具定义。仍不清楚或用户明确要求时，按[查询规则](/skills/subqcl/references/account.md)只读本站对应的公开文档，不带凭据。
 
 模型与折扣用 `subqcl models offers --all`，可指定 --key-id 或 --search。报价含密钥映射。比价用 subqcl models compare --input-tokens N --output-tokens M --runs R，直接使用返回的总价和差额。明确要求导出时用 subqcl billing export 加筛选参数，末尾放 --wait，中断仅凭原 export_id 续查。只下载 Skill 时从 tok-agent.zip 提取 subqcl 目录并保留所有引用，安装说明不会授予账户权限。
 

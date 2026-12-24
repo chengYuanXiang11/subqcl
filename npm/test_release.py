@@ -140,6 +140,20 @@ class ReleaseTests(unittest.TestCase):
             self.assertLess(skill.index("不预读在线文档"), skill.index("--help"))
             self.assertLess(skill.index("--help"), skill.index("查同站公开文档"))
             self.assertIn("(references/account.md)", skill)
+            self.assertLess(len(skill), 1800)
+            for text in (skill, rules):
+                self.assertIn("https://tok.my/docs/tok", text)
+                self.assertIn("不跨站", text)
+            for topic in ("优惠码", "充值到账", "接入 Codex", "API 文档", "实时数据", "404"):
+                self.assertIn(topic, rules)
+            for guide in ("docs/INSTALL.md", "docs/INSTALL.en.md"):
+                text = archive.read(guide).decode()
+                self.assertLess(len(text), 3000)
+                self.assertIn("/docs/tok", text)
+            self.assertIn("不要在聊天中展示凭据", skill)
+            for feature in ("display_name", "role", "admin_catalog", "admin_request", "admin_create_user"):
+                self.assertIn(feature, skill)
+                self.assertIn(feature, rules)
             for path in ("cli.json", "mcp.json", "openapi.json", "ai.json", "INSTALL.md"):
                 self.assertIn("/docs/" + path, rules)
             for guard in ("匿名 GET", "跨站跳转即停", "禁止改用裸 API"):

@@ -117,7 +117,7 @@ func present(name string, d object, format string) string {
 		}
 	}
 	switch name {
-	case "status", "permissions", "account_overview", "balance", "wallet", "usage":
+	case "me", "status", "permissions", "account_overview", "balance", "wallet", "usage":
 		switch d["state"] {
 		case "not_authorized":
 			return "尚未连接 TOK，请先完成设备授权。"
@@ -126,7 +126,25 @@ func present(name string, d object, format string) string {
 		case "authorized":
 			add("连接", "已授权")
 		}
-		add("账号", d["account_id"])
+		id := d["account_id"]
+		if name == "me" {
+			id = d["id"]
+		}
+		if id != nil {
+			add("账号", d["display_name"])
+			add("账号 ID", id)
+			switch d["role"] {
+			case "admin":
+				add("账号角色", "管理员")
+			case "user":
+				add("账号角色", "用户")
+			default:
+				add("账号角色", "未核实")
+			}
+			if d["is_partner"] == true {
+				add("合作伙伴", "是")
+			}
+		}
 		w := obj(d["wallet"])
 		if w == nil {
 			w = d

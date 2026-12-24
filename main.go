@@ -120,7 +120,7 @@ func (a app) send(req *http.Request, out any) error {
 		}
 		if json.Unmarshal(raw, &fail) == nil {
 			switch fail.Error {
-			case "empty_completion", "incomplete_completion", "probe_plan_invalid", "probe_scope_too_large", "list_changed", "export_not_found", "export_expired", "key_module_required", "operation_limit", "test_not_available", "configuration_changed", "probe_budget_exceeded", "gateway_timeout", "gateway_invalid_request", "protocol_mismatch", "model_unavailable", "protocol_unverified", "capabilities_unavailable", "key_disabled", "key_expired", "key_quota_exhausted", "key_rejected", "ip_restricted", "insufficient_balance", "subscription_expired", "group_unavailable", "gateway_forbidden", "gateway_unavailable", "invalid_model_list", "pricing_unavailable", "operation_failed", "invalid_request", "admin_required", "target_unavailable", "unknown_action", "authorization_pending", "slow_down", "access_denied", "expired_token", "access_expired", "insufficient_scope", invalid, "verification_unavailable":
+			case "empty_completion", "incomplete_completion", "probe_plan_invalid", "probe_scope_too_large", "list_changed", "export_not_found", "export_expired", "key_module_required", "operation_limit", "test_not_available", "configuration_changed", "probe_budget_exceeded", "gateway_timeout", "gateway_invalid_request", "protocol_mismatch", "model_unavailable", "protocol_unverified", "capabilities_unavailable", "key_disabled", "key_expired", "key_quota_exhausted", "key_rejected", "ip_restricted", "insufficient_balance", "subscription_expired", "group_unavailable", "gateway_forbidden", "gateway_unavailable", "invalid_model_list", "pricing_unavailable", "operation_failed", "invalid_request", "admin_required", "operation_unavailable", "use_admin_create_user", "target_unavailable", "unknown_action", "authorization_pending", "slow_down", "access_denied", "expired_token", "access_expired", "insufficient_scope", invalid, "verification_unavailable":
 				return fail.Error
 			}
 		}
@@ -245,8 +245,34 @@ func (a app) wait(s *session, unlock *func()) error {
 		}
 	}
 }
+
+// Account identity comes from the current response, never the device grant or its scopes.
+type accountIdentity struct {
+	AccountID   int64  `json:"account_id"`
+	DisplayName string `json:"display_name"`
+	Role        string `json:"role"`
+	IsPartner   bool   `json:"is_partner"`
+}
+
+func (identity accountIdentity) addTo(out result) result {
+	if identity.AccountID > 0 {
+		out["account_id"] = identity.AccountID
+	}
+	if name := strings.TrimSpace(identity.DisplayName); name != "" {
+		out["display_name"] = name
+	}
+	if identity.Role == "admin" || identity.Role == "user" {
+		out["role"] = identity.Role
+	}
+	if identity.IsPartner {
+		out["is_partner"] = true
+	}
+	return out
+}
+
 func (a app) query(action string, s session) (result, error) {
 	var data struct {
+		accountIdentity
 		Finance        bool     `json:"finance"`
 		KeyModule      bool     `json:"key_module"`
 		PaidChat       bool     `json:"paid_chat"`
@@ -291,7 +317,7 @@ func (a app) query(action string, s session) (result, error) {
 		if json.Unmarshal(data.ID, &id) != nil || id <= 0 {
 			return nil, protocol
 		}
-		return result{"id": id}, nil
+		return data.accountIdentity.addTo(result{"id": id}), nil
 	case "usage":
 		if data.Requests == nil || data.Tokens == nil || data.Actual == nil || data.Currency != "USD" {
 			return nil, protocol
@@ -343,7 +369,7 @@ func (a app) query(action string, s session) (result, error) {
 			}
 
 		}
-		return result{"state": "authorized", "device": id[:8], "scope": scope, "permissions": permissionNames(scope), "expires_at": data.Expires}, nil
+		return data.accountIdentity.addTo(result{"state": "authorized", "device": id[:8], "scope": scope, "permissions": permissionNames(scope), "expires_at": data.Expires}), nil
 	}
 }
 

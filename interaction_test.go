@@ -18,6 +18,9 @@ func TestInteractionAliases(t *testing.T) {
 		args []string
 		want string
 	}{
+		{[]string{"admin", "catalog", "--search", "users"}, "admin_catalog"},
+		{[]string{"admin", "create-user"}, "admin_create_user"},
+		{[]string{"admin", "request", "--operation", "GET /api/v1/admin/users"}, "admin_request"},
 		{[]string{"account", "overview"}, "account_overview"},
 		{[]string{"models", "compare", "--input-tokens", "100000", "--output-tokens", "20000"}, "model_compare"},
 		{[]string{"models", "offers", "--all"}, "model_offers"},
@@ -55,6 +58,33 @@ func TestInteractionAliases(t *testing.T) {
 		}
 	}
 }
+func TestReadableAccountRole(t *testing.T) {
+	for _, format := range []string{"pretty", "markdown", "table"} {
+		if _, _, err := outputArgs([]string{"me", "--format", format}); err != nil {
+			t.Fatal(err)
+		}
+		for _, op := range []string{"me", "account_overview", "wallet", "status"} {
+			data := result{"display_name": "管理员甲", "role": "admin", "device": "private-device", "permissions": []string{"查看账号信息"}}
+			if op == "me" {
+				data["id"] = 17
+			} else {
+				data["account_id"] = 17
+			}
+			out := displayResult(op, data, format)
+			for _, want := range []string{"管理员甲", "17", "账号角色", "管理员"} {
+				if !strings.Contains(out, want) || strings.Contains(out, "private-device") {
+					t.Fatal(out)
+				}
+			}
+			delete(data, "role")
+			delete(data, "display_name")
+			if out := displayResult(op, data, format); !strings.Contains(out, "未核实") || strings.Contains(out, "普通用户") {
+				t.Fatal(out)
+			}
+		}
+	}
+}
+
 func TestReadableOutput(t *testing.T) {
 	status := result{"state": "authorized", "scope": []string{"me", "usage"}, "permissions": permissionNames([]string{"me", "usage", "keys"})}
 	for _, format := range []string{"pretty", "markdown", "table"} {

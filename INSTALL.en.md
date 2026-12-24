@@ -24,13 +24,13 @@ Use host OAuth on this site's /mcp (Streamable HTTP). Check connection_status. I
 
 ## 4. Finish
 
-Stop for install-only. Otherwise use account_overview once for grants, balance and daily model usage. For other queries use wallet or allowed balance fields, report with group_by=model for actual_cost in USD. Explain gaps. Verify project integration in server code and preserve existing services.
+Install-only: stop. Otherwise use account_overview once for identity, grants, balance and daily usage. Use role, never infer it from permissions. Use wallet or allowed balance fields, report with group_by=model for actual_cost in USD. Explain gaps. Check server code and preserve services.
 
 
 Only show meta.update notices when notify is true. Never upgrade without consent.
 
 ## Reference
 
-Use the installed Skill. Check command help or the tool schema if unsure. Only if still unclear or asked, read the relevant public docs on the verified site without credentials (see /skills/subqcl/references/account.md). Use subqcl models offers --all for prices and keys. Compare with subqcl models compare --input-tokens N --output-tokens M --runs R. For requested exports, use subqcl billing export with filters and --wait last. Resume only by export_id. For Skill only keep the whole subqcl folder from tok-agent.zip.
+Use the Skill. For usage, rules and inference examples consult the official /docs/tok guide within site limits. For account data query directly. For unclear arguments check help or tool schemas before anonymous same-site docs. Use subqcl models offers --all for prices and keys. Compare with subqcl models compare --input-tokens N --output-tokens M --runs R. For requested exports, use subqcl billing export with filters and --wait last. Resume only by export_id. For Skill only keep the whole subqcl folder from tok-agent.zip.
 
 Use sanitized diagnostics. Never read secrets. Preview with subqcl models probe and wait for explicit approval of scope and cost.

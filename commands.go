@@ -35,11 +35,11 @@ var commands = map[string]command{
 	"login_start":    {"先在聊天中发出可点击的 verification_uri_complete、手动入口 verification_uri 和配对码 user_code、截止时间 expires_at。即使浏览器打不开，也请本人登录手动输入配对码并核对权限。展示后结束本轮，禁止轮询。下次只读查询自动检查原申请。", "", false, true},
 	"login_resume":   {"本人已确认且仅需核对连接时检查一次原申请。仍待确认就展示原链接并结束，不循环。只读请求直接用对应工具。", "", false, true},
 	"status":         {"仅需要核对授权时使用。待确认则显示原链接并结束，无需在正常查询前检查。", "", false, false},
-	"me":             {"查询已授权用户 ID。", "", false, false},
+	"me":             {"查询本人账号 ID、显示名和角色。仅按 role 判断管理员身份，设备授权范围不能证明账号角色。", "", false, false},
 	"balance":        {"本人余额（美元）。", "", false, false},
 	"usage":          {"今日总调用、Token 和实际费用。", "", false, false},
 	"revoke":         {"按用户要求撤销本机授权。", "", false, true},
-	"wallet":         {"查本人账号 ID、现金、信用和可用额只调用一次。直接使用 as_of 和 available，已含可用信用，勿重复扣冻结或另查时间。余额与 Key 限额分开。", "", true, false},
+	"wallet":         {"查本人账号 ID、显示名、角色、现金、信用和可用额只调用一次。直接使用 as_of 和 available，已含可用信用，勿重复扣冻结或另查时间。余额与 Key 限额分开。", "", true, false},
 	"transactions":   {"分页查兑换及调账记录。和 redeem_history 同源，非全部消费，勿与订单重复相加。", "page:int type", true, false},
 	"redeem_history": {"本人兑换及调整历史，不返回兑换码。", "page:int type", true, false},
 	"recharges":      {"分页查询个人支付订单，按状态、订单类型筛选。付款与入账分开。", "page:int type status", true, false},
@@ -48,7 +48,7 @@ var commands = map[string]command{
 	"subscriptions":  {"有效套餐、周期用量、上限和到期时间。", "", true, false},
 
 	"model_offers":     {"查模型与折扣用 all=true，报价已含分组和可见密钥映射，无需另查 keys。指定密钥传 key_id。可见不保证实测可用。仅 next_action=next_page 时继续，partial 不代表有下页。禁止推算平台成本和利润。", "search key_id:int page:int compact:boolean all:boolean", true, false},
-	"account_overview": {"连接后或查询账号概况时优先调用一次，返回本人权限说明、授权期限、可用余额、今日消费与模型明细。无需再查 me、wallet、report。", "", true, false},
+	"account_overview": {"连接后或查询账号概况时优先调用一次，返回本人账号 ID、显示名、角色、设备权限说明、授权期限、可用余额、今日消费与模型明细。无需再查 me、wallet、report。", "", true, false},
 	"model_compare":    {"无缓存文本比价直接传 input_tokens、output_tokens 和次数 runs，指定密钥传 key_id。按已排序的单次价、总费用与差额回答，无需先查价格或另写脚本重算。models 可选，多个完整 ID 用逗号分隔。", "!input_tokens:int !output_tokens:int runs:int models key_id:int page:int", true, false},
 	"billing_export":   {"用户要求导出时只创建一次。按 poll_after_seconds 等待，查进度仅传原 export_id。完成后提供 download_page，不重建、不逐页抓取。", "start end timezone group_by group_id:int model billing_type ungrouped:boolean export_id", true, true},
 	"available_models": {"按精确模型 ID 搜索。选择时主显密钥名称和每百万 Token 实付单价，保留渠道、分组与价格条件；只有重名时补编号。翻完所有页再判断是否唯一。", "search page:int", true, false},
@@ -64,16 +64,19 @@ var commands = map[string]command{
 	"key_configure": {"用于新增本地直连，先核对 gateway_check。target 可为 workbuddy、claude、codex、codex-desktop、opencode、project、env。现有模型换钥用 gateway_rotate。默认变更后自动测试一次，可能收费。仅配置时传 skip_probe=true。", "!key_id:int target model skip_probe:boolean", true, true},
 	"key_create":    {"仅按明确要求创建本人密钥。quota 为美元上限。返回摘要，不返回明文。使用返回的 id 调用 key_configure，或到本站 /keys 点「使用密钥」。", "!name !group_id:int quota:number", true, true},
 
-	"key_update":    {"只修改账户密钥的名称、分组、状态、额度。本地配置换钥用 gateway_rotate。", "!key_id:int name group_id:int status quota:number", true, true},
-	"key_delete":    {"删除本人指定 ID 的密钥。", "!key_id:int", true, true},
-	"models":        {"先用 keys 获取密钥 id，再传正整数 key_id 查询模型列表。不能传 id 或 group_id。列出模型不代表已实测调用。", "!key_id:int", true, false},
-	"chat":          {"通过本人指定密钥调用付费模型。只按用户指令执行，失败不要自动重试。直连实测专用 gateway_probe，不用 chat 替代。", "!key_id:int !model !prompt max_tokens:int", true, true},
-	"records":       {"查询本人脱敏用量明细，每页 100 条。时间用 RFC3339，默认上海时间今天。", filters + " page:int", true, false},
-	"report":        {"按 model/key/endpoint/group/day 汇总费用，支持 baseline_start 和 baseline_end 对比。", filters + " group_by baseline_start baseline_end", true, false},
-	"export":        {"仅在用户要求时导出本机脱敏明细 CSV。", filters, true, true},
-	"admin_credit":  {"管理员提出给普通用户增加余额。amount 是美元字符串，需本人在站点二次确认。", "!target_id:int !amount", true, true},
-	"admin_enable":  {"管理员提出启用用户，需在站点二次确认。", "!target_id:int", true, true},
-	"admin_disable": {"管理员提出禁用用户，需在站点二次确认。", "!target_id:int", true, true},
+	"key_update":        {"只修改账户密钥的名称、分组、状态、额度。本地配置换钥用 gateway_rotate。", "!key_id:int name group_id:int status quota:number", true, true},
+	"key_delete":        {"删除本人指定 ID 的密钥。", "!key_id:int", true, true},
+	"models":            {"先用 keys 获取密钥 id，再传正整数 key_id 查询模型列表。不能传 id 或 group_id。列出模型不代表已实测调用。", "!key_id:int", true, false},
+	"chat":              {"通过本人指定密钥调用付费模型。只按用户指令执行，失败不要自动重试。直连实测专用 gateway_probe，不用 chat 替代。", "!key_id:int !model !prompt max_tokens:int", true, true},
+	"records":           {"查询本人脱敏用量明细，每页 100 条。时间用 RFC3339，默认上海时间今天。", filters + " page:int", true, false},
+	"report":            {"按 model/key/endpoint/group/day 汇总费用，支持 baseline_start 和 baseline_end 对比。", filters + " group_by baseline_start baseline_end", true, false},
+	"export":            {"仅在用户要求时导出本机脱敏明细 CSV。", filters, true, true},
+	"admin_catalog":     {"管理员查询当前服务端注册的管理接口，按 search 过滤、page 翻页。最终权限由管理后台核验。", "search page:int", true, false},
+	"admin_request":     {"按目录原样传 operation。params 可选 JSON 字符串，含 path、query、body 对象，仅非敏感预填项。本人在站内核对执行，结果留在网页。", "!operation params", true, true},
+	"admin_create_user": {"管理员发起新建用户，邮箱和用户名可选。密码、角色和最终确认仅在原站新建用户表单填写。", "email username", true, true},
+	"admin_credit":      {"管理员提出给普通用户增加余额。amount 是美元字符串，需本人在站点二次确认。", "!target_id:int !amount", true, true},
+	"admin_enable":      {"管理员提出启用用户，需在站点二次确认。", "!target_id:int", true, true},
+	"admin_disable":     {"管理员提出禁用用户，需在站点二次确认。", "!target_id:int", true, true},
 }
 
 // Only return trusted command definitions. Never echo raw arguments or unknown names.
@@ -146,6 +149,12 @@ func (a app) commandError(name string, err error) result {
 		out["next_action"] = "gateway_status"
 	case "configuration_changed", "snapshot_required":
 		out["hint"] = "请用 " + a.cli() + " gateway status 核对目标、恢复点和文件状态，禁止读取原始配置或环境变量。"
+	case "admin_required":
+		out["hint"] = "当前操作需要管理员账号。用 me 核对当前身份，不能根据设备权限推断。"
+	case "operation_unavailable":
+		out["hint"] = "请从当前站点 admin_catalog 选择已注册的完整操作。"
+	case "use_admin_create_user":
+		out["hint"] = "用 admin_create_user 打开站内新建用户表单，密码由管理员本人在网页填写。"
 	case "insufficient_scope":
 		out["manage"] = a.site + "/profile/devices"
 		out["hint"] = "请本人核对设备和所需权限，按需开启后再继续。"
@@ -192,7 +201,7 @@ func (a app) commandError(name string, err error) result {
 }
 
 func commandNames() []string {
-	names := []string{"models probe", "billing export", "billing export --wait", "account overview", "models compare", "gateway doctor", "ccswitch status", "ccswitch import --dry-run", "docs --json", "models offers", "install", "setup", "skills install", "skills sync", "mcp install", "mcp repair", "mcp check", "update --check", "update --client", "update --later", "update --skip", "gateway connect", "gateway rotate", "gateway diagnose", "gateway probe", "gateway verify", "gateway disconnect", "gateway check", "gateway remember", "gateway status", "backup list", "rollback", "doctor", "permissions", "update", "uninstall", "login --wait", "login --start", "login --resume", "mcp"}
+	names := []string{"admin catalog", "admin request", "admin create-user", "models probe", "billing export", "billing export --wait", "account overview", "models compare", "gateway doctor", "ccswitch status", "ccswitch import --dry-run", "docs --json", "models offers", "install", "setup", "skills install", "skills sync", "mcp install", "mcp repair", "mcp check", "update --check", "update --client", "update --later", "update --skip", "gateway connect", "gateway rotate", "gateway diagnose", "gateway probe", "gateway verify", "gateway disconnect", "gateway check", "gateway remember", "gateway status", "backup list", "rollback", "doctor", "permissions", "update", "uninstall", "login --wait", "login --start", "login --resume", "mcp"}
 	for name := range commands {
 		if !strings.HasPrefix(name, "login_") {
 			names = append(names, name)
@@ -314,7 +323,7 @@ func (a app) execute(op string, in result, s *session) (result, error) {
 			return nil, problem("empty_completion")
 		}
 	}
-	if strings.HasPrefix(op, "admin_") {
+	if strings.HasPrefix(op, "admin_") && commands[op].mutating {
 		id, ok := out["request_id"].(string)
 		if !ok || !idPattern.MatchString(id) || out["state"] != "confirmation_required" {
 			return nil, protocol
