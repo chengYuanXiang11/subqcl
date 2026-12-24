@@ -19,8 +19,6 @@ func TestInteractionAliases(t *testing.T) {
 		want string
 	}{
 		{[]string{"admin", "catalog", "--search", "users"}, "admin_catalog"},
-		{[]string{"admin", "create-user"}, "admin_create_user"},
-		{[]string{"admin", "request", "--operation", "GET /api/v1/admin/users"}, "admin_request"},
 		{[]string{"account", "overview"}, "account_overview"},
 		{[]string{"models", "compare", "--input-tokens", "100000", "--output-tokens", "20000"}, "model_compare"},
 		{[]string{"models", "offers", "--all"}, "model_offers"},

@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const version = "0.12.0"
+const version = "0.12.1"
 
 // Default site for the standalone client. Never take a credential destination from a project,
 // an environment variable or the server's token response.
@@ -116,11 +116,15 @@ func (a app) send(req *http.Request, out any) error {
 	}
 	if resp.StatusCode != 200 {
 		var fail struct {
-			Error problem `json:"error"`
+			Error  problem `json:"error"`
+			Reason string  `json:"reason"`
 		}
 		if json.Unmarshal(raw, &fail) == nil {
+			if fail.Error == "unknown_action" && fail.Reason == "admin_client_upgrade_required" {
+				return problem("admin_client_upgrade_required")
+			}
 			switch fail.Error {
-			case "empty_completion", "incomplete_completion", "probe_plan_invalid", "probe_scope_too_large", "list_changed", "export_not_found", "export_expired", "key_module_required", "operation_limit", "test_not_available", "configuration_changed", "probe_budget_exceeded", "gateway_timeout", "gateway_invalid_request", "protocol_mismatch", "model_unavailable", "protocol_unverified", "capabilities_unavailable", "key_disabled", "key_expired", "key_quota_exhausted", "key_rejected", "ip_restricted", "insufficient_balance", "subscription_expired", "group_unavailable", "gateway_forbidden", "gateway_unavailable", "invalid_model_list", "pricing_unavailable", "operation_failed", "invalid_request", "admin_required", "admin_access_required", "admin_web_required", "admin_operation_pending", "operation_unavailable", "use_admin_create_user", "target_unavailable", "unknown_action", "authorization_pending", "slow_down", "access_denied", "expired_token", "access_expired", "insufficient_scope", invalid, "verification_unavailable":
+			case "empty_completion", "incomplete_completion", "probe_plan_invalid", "probe_scope_too_large", "list_changed", "export_not_found", "export_expired", "key_module_required", "operation_limit", "test_not_available", "configuration_changed", "probe_budget_exceeded", "gateway_timeout", "gateway_invalid_request", "protocol_mismatch", "model_unavailable", "protocol_unverified", "capabilities_unavailable", "key_disabled", "key_expired", "key_quota_exhausted", "key_rejected", "ip_restricted", "insufficient_balance", "subscription_expired", "group_unavailable", "gateway_forbidden", "gateway_unavailable", "invalid_model_list", "pricing_unavailable", "operation_failed", "invalid_request", "admin_required", "admin_access_required", "admin_web_required", "admin_operation_pending", "operation_unavailable", "account_activation_unavailable", "admin_device_unsupported", "admin_operation_forbidden", "admin_verification_required", "admin_acknowledgement_required", "account_already_exists", "admin_client_upgrade_required", "request_id_conflict", "receipt_not_found", "target_unavailable", "unknown_action", "authorization_pending", "slow_down", "access_denied", "expired_token", "access_expired", "insufficient_scope", invalid, "verification_unavailable":
 				return fail.Error
 			}
 		}

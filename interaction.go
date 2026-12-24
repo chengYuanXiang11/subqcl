@@ -9,8 +9,8 @@ import (
 )
 
 var shortcuts = map[string]string{
-	"admin execute": "admin_execute",
-	"admin catalog": "admin_catalog", "admin request": "admin_request", "admin create-user": "admin_create_user",
+	"admin execute":  "admin_execute",
+	"admin catalog":  "admin_catalog",
 	"models probe":   "model_probe",
 	"billing export": "billing_export", "account overview": "account_overview", "models offers": "model_offers", "models compare": "model_compare",
 	"gateway doctor": "gateway_status", "ccswitch status": "ccswitch_status", "ccswitch import": "gateway_check",
@@ -32,6 +32,16 @@ func commandName(args []string) string {
 // A dry run is always dispatched through the existing read-only check. Never
 // drop an unsupported flag and accidentally fall through to a writing command.
 func normalizeCommands(args []string) ([]string, error) {
+	if len(args) > 0 {
+		switch args[0] {
+		case "admin_request", "admin_create_user", "admin_credit", "admin_enable", "admin_disable":
+			return nil, problem("admin_command_removed")
+		case "admin":
+			if len(args) > 1 && (args[1] == "request" || args[1] == "create-user") {
+				return nil, problem("admin_command_removed")
+			}
+		}
+	}
 	if len(args) < 2 {
 		return args, nil
 	}

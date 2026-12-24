@@ -13,14 +13,17 @@ import (
 
 // These aliases are conveniences. The site owns contracts, authorization and results.
 var adminAliases = map[string]struct{ op, fields, dest string }{
-	"users list":   {"users.list", "search page:int page_size:int status role", "query"},
-	"users get":    {"users.get", "!id:int", "path"},
-	"users create": {"users.create", "!email username", "body"},
-	"users update": {"users.update", "!id:int username status concurrency:int", "body"},
-	"groups list":  {"groups.list", "search page:int page_size:int", "query"},
-	"orders list":  {"orders.list", "page:int page_size:int status user_id:int", "query"},
-	"dashboard":    {"dashboard", "", "query"},
-	"ops status":   {"ops.status", "", "query"},
+	"users list":    {"users.list", "search page:int page_size:int status role", "query"},
+	"users get":     {"users.get", "!id:int", "path"},
+	"users create":  {"users.create", "!email username", "body"},
+	"users update":  {"users.update", "!id:int username status concurrency:int", "body"},
+	"users credit":  {"users.credit", "!id:int !balance:number", "body"},
+	"users enable":  {"users.update", "!id:int", "body"},
+	"users disable": {"users.update", "!id:int", "body"},
+	"groups list":   {"groups.list", "search page:int page_size:int", "query"},
+	"orders list":   {"orders.list", "page:int page_size:int status user_id:int", "query"},
+	"dashboard":     {"dashboard", "", "query"},
+	"ops status":    {"ops.status", "", "query"},
 }
 
 func adminShortcut(args []string) ([]string, error) {
@@ -53,7 +56,13 @@ func adminShortcut(args []string) ([]string, error) {
 		}
 	}
 	params := result{alias.dest: values}
-	if alias.op == "users.update" {
+	switch key {
+	case "users enable":
+		values["status"] = "active"
+	case "users disable":
+		values["status"] = "disabled"
+	}
+	if alias.op == "users.update" || alias.op == "users.credit" {
 		params["path"] = result{"id": values["id"]}
 		delete(values, "id")
 		if len(values) == 0 {
@@ -70,7 +79,7 @@ func adminShortcut(args []string) ([]string, error) {
 }
 
 func adminNames() []string {
-	list := []string{"admin catalog", "admin execute", "admin request", "admin create-user"}
+	list := []string{"admin catalog", "admin execute"}
 	for k := range adminAliases {
 		list = append(list, "admin "+k)
 	}

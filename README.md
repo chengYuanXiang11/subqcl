@@ -1,6 +1,6 @@
-# subqcl 0.12.0 · TOK
+# subqcl 0.12.1 · TOK
 
-面向个人账号的本地 CLI 与 stdio MCP。默认连接 https://tok.my 。需配套的 0.12.0 服务端。npm 需要 Node.js 18 或以上。原生包未签名，发行清单提供 SHA-256 供核对完整性。
+面向个人账号的本地 CLI 与 stdio MCP。默认连接 https://tok.my 。需配套的 0.12.1 服务端。npm 需要 Node.js 18 或以上。原生包未签名，发行清单提供 SHA-256 供核对完整性。
 
 [安装与连接](./INSTALL.md) · [English](./INSTALL.en.md) · [设备管理](https://tok.my/ai-integration)
 
@@ -9,7 +9,7 @@ main 分支包含候选代码，发布进度请查看 [GitHub Releases](https://
 ## 从终端开始
 
 ```sh
-npm install -g subqcl@0.12.0 --include=optional --ignore-scripts
+npm install -g subqcl@0.12.1 --include=optional --ignore-scripts
 subqcl --help
 subqcl status
 ```
@@ -44,7 +44,7 @@ subqcl ccswitch import --target claude --key-id 42 --model YOUR_MODEL_ID --dry-r
 
 ## 管理员
 
-登录后自动按服务端账号角色显示管理工具，查看目录不需要管理授权。管理员可在设备管理里为指定设备开启「开放管理权限」，默认关闭，过期或撤销后停止。支持的操作复用授权，后台原有身份复核和二次验证仍有效。用 `subqcl admin --help` 查看当前命令，再按需搜索接口或查看单项参数。不要在对话中提交密码、令牌或密钥。请勿把工具显示当成授权成功的证明。
+登录后自动按服务端账号角色显示管理工具，查看目录不需要管理授权。管理员可在设备管理里为指定设备开启「开放管理权限」，默认关闭，过期或撤销后停止。支持的操作复用授权，后台原有身份复核和二次验证仍有效。用 `subqcl admin --help` 查看当前命令，再按需搜索接口或查看单项参数。不要在对话中提交密码、令牌或密钥。创建普通用户要求本站已开启邮箱重置密码，新用户自行设置初始密码。创建、启停和增加余额使用同一个设备授权入口，写入回执可在 24 小时内按原请求编号查询。
 
 ## 查询与文档
 

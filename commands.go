@@ -64,20 +64,15 @@ var commands = map[string]command{
 	"key_configure": {"用于新增本地直连，先核对 gateway_check。target 可为 workbuddy、claude、codex、codex-desktop、opencode、project、env。现有模型换钥用 gateway_rotate。默认变更后自动测试一次，可能收费。仅配置时传 skip_probe=true。", "!key_id:int target model skip_probe:boolean", true, true},
 	"key_create":    {"仅按明确要求创建本人密钥。quota 为美元上限。返回摘要，不返回明文。使用返回的 id 调用 key_configure，或到本站 /keys 点「使用密钥」。", "!name !group_id:int quota:number", true, true},
 
-	"key_update":        {"只修改账户密钥的名称、分组、状态、额度。本地配置换钥用 gateway_rotate。", "!key_id:int name group_id:int status quota:number", true, true},
-	"key_delete":        {"删除本人指定 ID 的密钥。", "!key_id:int", true, true},
-	"models":            {"先用 keys 获取密钥 id，再传正整数 key_id 查询模型列表。不能传 id 或 group_id。列出模型不代表已实测调用。", "!key_id:int", true, false},
-	"chat":              {"通过本人指定密钥调用付费模型。只按用户指令执行，失败不要自动重试。直连实测专用 gateway_probe，不用 chat 替代。", "!key_id:int !model !prompt max_tokens:int", true, true},
-	"records":           {"查询本人脱敏用量明细，每页 100 条。时间用 RFC3339，默认上海时间今天。", filters + " page:int", true, false},
-	"report":            {"按 model/key/endpoint/group/day 汇总费用，支持 baseline_start 和 baseline_end 对比。", filters + " group_by baseline_start baseline_end", true, false},
-	"export":            {"仅在用户要求时导出本机脱敏明细 CSV。", filters, true, true},
-	"admin_catalog":     {"管理员查询当前服务端注册的管理接口，按 search 过滤、page 翻页。最终权限由管理后台核验。", "search page:int operation", true, false},
-	"admin_execute":     {"按管理目录的操作名和参数执行。只接受明确请求，默认需设备管理权限。preview=true 只预览，request_id 用于去重。params 为 path、query、body 对象组成的 JSON 字符串，禁止凭据。", "!operation params preview:boolean request_id", true, true},
-	"admin_request":     {"按目录原样传 operation。params 可选 JSON 字符串，含 path、query、body 对象，仅非敏感预填项。本人在站内核对执行，结果留在网页。", "!operation params", true, true},
-	"admin_create_user": {"管理员发起新建用户，邮箱和用户名可选。密码、角色和最终确认仅在原站新建用户表单填写。", "email username", true, true},
-	"admin_credit":      {"管理员提出给普通用户增加余额。amount 是美元字符串，需本人在站点二次确认。", "!target_id:int !amount", true, true},
-	"admin_enable":      {"管理员提出启用用户，需在站点二次确认。", "!target_id:int", true, true},
-	"admin_disable":     {"管理员提出禁用用户，需在站点二次确认。", "!target_id:int", true, true},
+	"key_update":    {"只修改账户密钥的名称、分组、状态、额度。本地配置换钥用 gateway_rotate。", "!key_id:int name group_id:int status quota:number", true, true},
+	"key_delete":    {"删除本人指定 ID 的密钥。", "!key_id:int", true, true},
+	"models":        {"先用 keys 获取密钥 id，再传正整数 key_id 查询模型列表。不能传 id 或 group_id。列出模型不代表已实测调用。", "!key_id:int", true, false},
+	"chat":          {"通过本人指定密钥调用付费模型。只按用户指令执行，失败不要自动重试。直连实测专用 gateway_probe，不用 chat 替代。", "!key_id:int !model !prompt max_tokens:int", true, true},
+	"records":       {"查询本人脱敏用量明细，每页 100 条。时间用 RFC3339，默认上海时间今天。", filters + " page:int", true, false},
+	"report":        {"按 model/key/endpoint/group/day 汇总费用，支持 baseline_start 和 baseline_end 对比。", filters + " group_by baseline_start baseline_end", true, false},
+	"export":        {"仅在用户要求时导出本机脱敏明细 CSV。", filters, true, true},
+	"admin_catalog": {"管理员查询当前服务端注册的管理接口，按 search 过滤、page 翻页。最终权限由管理后台核验。", "search page:int operation", true, false},
+	"admin_execute": {"按管理目录的操作名和参数执行。只接受明确请求，默认需设备管理权限。preview=true 只预览，request_id 用于去重。params 为 path、query、body 对象组成的 JSON 字符串，禁止凭据。", "!operation params preview:boolean request_id", true, true},
 }
 
 // Only return trusted command definitions. Never echo raw arguments or unknown names.
@@ -159,8 +154,22 @@ func (a app) commandError(name string, err error) result {
 		out["hint"] = "当前操作需要管理员账号。用 me 核对当前身份，不能根据设备权限推断。"
 	case "operation_unavailable":
 		out["hint"] = "请从当前站点 admin_catalog 选择已注册的完整操作。"
-	case "use_admin_create_user":
-		out["hint"] = "用 admin_create_user 打开站内新建用户表单，密码由管理员本人在网页填写。"
+	case "account_activation_unavailable":
+		out["hint"] = "本站尚未启用新用户通过邮箱设置密码的方式，无法创建可登录的账号。"
+	case "admin_device_unsupported":
+		out["hint"] = "此操作尚未开放给设备执行。"
+	case "admin_verification_required":
+		out["hint"] = "这个操作要求管理员本人完成身份验证。"
+	case "admin_acknowledgement_required":
+		out["hint"] = "请先在站点完成管理后台要求的合规确认。"
+	case "account_already_exists":
+		out["hint"] = "该邮箱已有账号，请核对已有用户。"
+	case "admin_operation_forbidden":
+		out["hint"] = "后台拒绝了此操作，请核对该操作的访问条件。"
+	case "admin_command_removed":
+		out["hint"] = "这个旧命令已移除。管理员可用 " + a.cli() + " admin --help 查看当前命令。"
+	case "admin_client_upgrade_required":
+		out["hint"] = "请升级 TOK 助手并重连，使用统一的管理员操作入口。"
 	case "insufficient_scope":
 		out["manage"] = a.site + "/profile/devices"
 		out["hint"] = "请本人核对设备和所需权限，按需开启后再继续。"
@@ -331,13 +340,6 @@ func (a app) execute(op string, in result, s *session) (result, error) {
 		if strings.TrimSpace(text) == "" {
 			return nil, problem("empty_completion")
 		}
-	}
-	if adminTool(op) && op != "admin_execute" && commands[op].mutating {
-		id, ok := out["request_id"].(string)
-		if !ok || !idPattern.MatchString(id) || out["state"] != "confirmation_required" {
-			return nil, protocol
-		}
-		return result{"state": "confirmation_required", "url": a.site + "/device-review?request=" + id}, nil
 	}
 	return out, nil
 }

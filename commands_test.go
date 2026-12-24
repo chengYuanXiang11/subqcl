@@ -63,7 +63,7 @@ func TestMCPAndCLIShareOneIdentity(t *testing.T) {
 		args result
 		fail bool
 	}{
-		{"keys", result{}, false}, {"key_delete", result{"user_id": 12, "key_id": 4}, true}, {"admin_credit", result{"confirm": true, "target_id": 9, "amount": "1"}, true},
+		{"keys", result{}, false}, {"key_delete", result{"user_id": 12, "key_id": 4}, true}, {"admin_execute", result{"confirm": true}, true},
 	} {
 		out, err := client.CallTool(ctx, &mcp.CallToolParams{Name: step.name, Arguments: step.args})
 		if err != nil || out.IsError != step.fail {

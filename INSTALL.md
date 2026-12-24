@@ -1,4 +1,4 @@
-# TOK 助手 0.12.0
+# TOK 助手 0.12.1
 
 保留原任务。安装仅连接助手，不切换模型、不改密钥、不调用付费模型。
 
@@ -6,7 +6,7 @@
 
 首次按接入指令核对站点。同会话、同账号、同程序沿用核验结果，切换或失效才重验。默认 https://tok.my。若指令明确指定环境，将相同参数放在下文每条 subqcl 命令的子命令前，使用该站点和相应的本地 MCP 名称。任何站点不一致都停止，不切换账号或回退到其他环境。复用同站点同账号的连接，已有远程 OAuth 走第 3 节。
 
-有本机命令时，用 subqcl --help 检查站点和版本。缺失或旧版本且用户要求安装时执行 `npm install -g subqcl@0.12.0 --include=optional --ignore-scripts --registry=https://registry.npmjs.org/`。无 Node 时用本站 /downloads/subqcl/manifest.json 匹配平台并校验 SHA-256。不要降级。
+有本机命令时，用 subqcl --help 检查站点和版本。缺失或旧版本且用户要求安装时执行 `npm install -g subqcl@0.12.1 --include=optional --ignore-scripts --registry=https://registry.npmjs.org/`。无 Node 时用本站 /downloads/subqcl/manifest.json 匹配平台并校验 SHA-256。不要降级。
 
 安装并连接用 subqcl setup --client <client>，按 connection 状态继续。仅安装才用 subqcl install --client <client>。WorkBuddy 用 workbuddy，Cursor 用 cursor，区分 codex 与 codex-desktop、claude 与 claude-desktop。仅宿主未知时查 subqcl install --help。host_managed_mcp 时用 subqcl skills install --client codex 安装 Skill，再用宿主管理入口注册。核对本地 tok-local（指定站点时以 --help 返回为准）的 gateway_status.version 与 site。未加载时只用核实过的 CLI 继续，不能报告 MCP 已可用。
 

@@ -209,7 +209,7 @@ func TestMCPStdioMatrix(t *testing.T) {
 		{"key_configure", `{"key_id":55,"file":"never-display"}`},
 		{"chat", `{"model":"demo","key_id":55,"prompt":" "}`}, {"records", `{"page":101}`},
 		{"report", `{"group_by":"user"}`}, {"export", `{"start":"invalid"}`},
-		{"admin_credit", `{"target_id":9,"amount":"1","confirm":true}`},
+		{"admin_execute", `{"confirm":true}`},
 	} {
 		out := call(invalid.name, invalid.args, "invalid_arguments")
 		usage, ok := out["usage"].(map[string]any)
@@ -367,21 +367,6 @@ func TestMCPStdioMatrix(t *testing.T) {
 	check(call("admin_execute", adminPreview, "", exchange{"actions/admin_execute", adminPreview, `{"state":"preview"}`}), `{"state":"preview"}`)
 	const catalogResult = `{"operations":["GET /api/v1/admin/users"],"total":1,"more":false}`
 	check(call("admin_catalog", "{}", "", exchange{"actions/admin_catalog", "{}", catalogResult}), catalogResult)
-	for name, args := range map[string]string{"admin_create_user": "{}", "admin_request": `{"operation":"GET /api/v1/admin/users"}`} {
-		req := exchange{"actions/" + name, args, `{"state":"confirmation_required","request_id":"0123456789abcdef0123456789abcdef"}`}
-		check(call(name, args, "", req), fmt.Sprintf(`{"state":"confirmation_required","url":"%s/device-review?request=0123456789abcdef0123456789abcdef"}`, server.URL))
-	}
-	const target = `{"target_id":9}`
-	call("admin_disable", target, "admin_required", exchange{"actions/admin_disable", target, `{"error":"admin_required"}`})
-	for _, name := range []string{"admin_credit", "admin_enable", "admin_disable"} {
-		args := target
-		if name == "admin_credit" {
-			args = `{"target_id":9,"amount":"1.25"}`
-		}
-		req := exchange{"actions/" + name, args, `{"state":"confirmation_required","request_id":"0123456789abcdef0123456789abcdef"}`}
-		check(call(name, args, "", req), fmt.Sprintf(`{"state":"confirmation_required","url":"%s/device-review?request=0123456789abcdef0123456789abcdef"}`, server.URL))
-	}
-
 	const period = `"start":"2026-12-02T00:00:00Z","end":"2026-12-03T00:00:00Z","key_id":55`
 	const row = `{"id":7,"time":"2026-12-02T17:00:00Z","key_id":55,"group_id":9,"model":"demo","endpoint":"/v1/chat/completions","input":10,"output":2,"cache_read":1,"cache_write":2,"total_cost":0.19,"actual_cost":0.12}`
 	records := func(purpose string) exchange {
