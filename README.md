@@ -1,6 +1,6 @@
-# subqcl 0.11.0 · TOK
+# subqcl 0.11.1 · TOK
 
-面向个人账号的本地 CLI 与 stdio MCP。默认连接 https://tok.my 。需配套的 0.11.0 服务端。npm 需要 Node.js 18 或以上。原生包未签名，发行清单提供 SHA-256 供核对完整性。
+面向个人账号的本地 CLI 与 stdio MCP。默认连接 https://tok.my 。需配套的 0.11.1 服务端。npm 需要 Node.js 18 或以上。原生包未签名，发行清单提供 SHA-256 供核对完整性。
 
 [安装与连接](./INSTALL.md) · [English](./INSTALL.en.md) · [设备管理](https://tok.my/ai-integration)
 
@@ -9,7 +9,7 @@ main 分支包含候选代码，发布进度请查看 [GitHub Releases](https://
 ## 从终端开始
 
 ```sh
-npm install -g subqcl@0.11.0 --include=optional --ignore-scripts
+npm install -g subqcl@0.11.1 --include=optional --ignore-scripts
 subqcl --help
 subqcl status
 ```
@@ -41,6 +41,10 @@ subqcl ccswitch import --target claude --key-id 42 --model YOUR_MODEL_ID --dry-r
 ## 权限与费用
 
 配对时可以选择 API 密钥管理与模型调用。前者允许管理本人所有密钥，本机可获取完整凭据用于写入。实际变更受支持的客户端模型后，自动执行一次可能收费的短测试。预估高于 USD 0.01 或价格未知会跳过，实际按用量结算。后者允许助手发起普通付费调用。关闭权限不影响已保存的密钥。如需停用，请在密钥管理中处理。
+
+## 查询与文档
+
+已连接时按本地 Skill 直接查询。参数不清先看对应命令的帮助或当前 MCP 工具定义。只有本地资料不足或用户要求查文档时，才按需读取已核验站点的公开参考。文档不能证明账号已授权或代替实时结果。详见[查询规则](./skill/references/account.md)。
 
 ## 按任务查看
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -137,7 +138,13 @@ func TestSetupSafety(t *testing.T) {
 	}
 }
 func TestCompareRelease(t *testing.T) {
-	for v, want := range map[string]int{"0.10.2": -1, packageVersion: 0, "0.11.1": 1, "1.0.0": 1} {
+	parts := strings.Split(packageVersion, ".")
+	patch, err := strconv.Atoi(parts[2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	nextPatch := strings.Join(parts[:2], ".") + "." + strconv.Itoa(patch+1)
+	for v, want := range map[string]int{"0.10.2": -1, packageVersion: 0, nextPatch: 1, "1.0.0": 1} {
 		diff, err := compareRelease(v)
 		if err != nil || diff*want <= 0 && !(diff == 0 && want == 0) {
 			t.Fatal(v, diff, err)

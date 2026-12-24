@@ -1,6 +1,6 @@
 {
   "name": "subqcl",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "description": "TOK CLI and local stdio MCP server with device authorization",
   "license": "UNLICENSED",
   "bin": {
@@ -31,11 +31,11 @@
     "tag": "latest"
   },
   "optionalDependencies": {
-    "subqcl-darwin-arm64": "0.11.0",
-    "subqcl-darwin-x64": "0.11.0",
-    "subqcl-linux-arm64": "0.11.0",
-    "subqcl-linux-x64": "0.11.0",
-    "subqcl-win32-x64": "0.11.0"
+    "subqcl-darwin-arm64": "0.11.1",
+    "subqcl-darwin-x64": "0.11.1",
+    "subqcl-linux-arm64": "0.11.1",
+    "subqcl-linux-x64": "0.11.1",
+    "subqcl-win32-x64": "0.11.1"
   },
   "repository": {
     "type": "git",
@@ -43,8 +43,6 @@
   },
   "homepage": "https://github.com/chengYuanXiang11/subqcl#readme",
   "tokHighlights": [
-    "diagnostics",
-    "fixes",
-    "performance"
+    "fixes"
   ]
 }

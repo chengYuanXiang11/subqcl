@@ -133,6 +133,21 @@ class ReleaseTests(unittest.TestCase):
                 release["bind"](["unrelated"])
             self.assertEqual(run.call_count, 2)
 
+    def test_skill_lookup_order(self):
+        with ZipFile(release["SITE"]) as archive:
+            skill = archive.read("skills/subqcl/SKILL.md").decode()
+            rules = archive.read("skills/subqcl/references/account.md").decode()
+            self.assertLess(skill.index("不预读在线文档"), skill.index("--help"))
+            self.assertLess(skill.index("--help"), skill.index("查同站公开文档"))
+            self.assertIn("(references/account.md)", skill)
+            for path in ("cli.json", "mcp.json", "openapi.json", "ai.json", "INSTALL.md"):
+                self.assertIn("/docs/" + path, rules)
+            for guard in ("匿名 GET", "跨站跳转即停", "禁止改用裸 API"):
+                self.assertIn(guard, rules)
+            with ZipFile(io.BytesIO(archive.read("downloads/subqcl/tok-agent.zip"))) as kit:
+                self.assertEqual(kit.read("subqcl/SKILL.md").decode(), skill)
+                self.assertEqual(kit.read("subqcl/references/account.md").decode(), rules)
+
     def test_bundle(self):
         with ZipFile(release["SITE"]) as archive:
             self.assertEqual(archive.read("version.txt").decode(), version)
