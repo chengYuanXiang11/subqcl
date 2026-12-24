@@ -3,8 +3,11 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,6 +26,28 @@ func setupFixture(t *testing.T, name string) (app, setupPaths) {
 	}
 	return a, paths
 }
+func TestSetupNextActionWithExistingGrant(t *testing.T) {
+	a, _ := setupFixture(t, "workbuddy")
+	a.client = &http.Client{Transport: registryStub(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != "/api/v1/device/status" {
+			t.Fatalf("unexpected API call: %s", r.URL.Path)
+		}
+		body := `{"state":"active","id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","expires_at":4102445800,"balance":true,"usage":true}`
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+	if err := a.save(session{Access: testToken("a"), Refresh: testToken("r"), Until: 4102444800, Expires: 4102445800}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := a.runUserCommand([]string{"setup", "--client", "workbuddy"}, false)
+	if err != nil || out["next_action"] != "account_overview" || out["hint"] == nil {
+		t.Fatal("missing overview handoff", err)
+	}
+	exe, _ := out["executable"].(string)
+	if !filepath.IsAbs(exe) || !slices.Equal(out["fallback_argv"].([]string), []string{exe, "account", "overview"}) {
+		t.Fatal("unusable fallback")
+	}
+}
+
 func TestSetupMatrix(t *testing.T) {
 	for _, client := range []string{"codex", "claude", "workbuddy", "opencode", "cursor", "gemini"} {
 		t.Run(client, func(t *testing.T) {

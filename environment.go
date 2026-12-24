@@ -62,10 +62,17 @@ func stateDir(home, site string) string {
 }
 func (a app) mcpName() string { return "tok-local" + siteSuffix(a.site) }
 func (a app) scopedArgs(command string) []string {
+	return append(a.siteArgs(), command)
+}
+func (a app) siteArgs() []string {
 	if suffix := siteSuffix(a.site); suffix != "" {
-		return []string{"--env", suffix[1:], command}
+		return []string{"--env", suffix[1:]}
 	}
-	return []string{command}
+	return nil
+}
+
+func (a app) npxArgs(release, command string) []string {
+	return append([]string{"-y", "--include=optional", "--ignore-scripts", "subqcl@" + release}, a.scopedArgs(command)...)
 }
 func (a app) cli() string {
 	if suffix := siteSuffix(a.site); suffix != "" {

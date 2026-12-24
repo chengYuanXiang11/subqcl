@@ -7,7 +7,7 @@ test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" =
 if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json tagName >/dev/null; then
   gh release create "$GITHUB_REF_NAME" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
     --verify-tag --latest --title "subqcl $version" \
-    --notes "TOK 助手。npm install -g subqcl@$version --include=optional --ignore-scripts"
+    --notes "TOK 助手。npx -y --include=optional --ignore-scripts subqcl@$version setup --client CLIENT"
 fi
 test "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isPrerelease,isDraft,assets --jq '(.isPrerelease | not) and (.isDraft | not) and (.assets | length == 8)')" = true
 gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir downloaded

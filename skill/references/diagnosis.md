@@ -6,12 +6,12 @@
 
 近 15 分钟最多 10 条历史按账号、Key、模型匹配，不能单凭时间认定具体客户端。上游 502 只报告阶段与次数，不能推断 DNS 或握手原因。无记录、无权限和监控不可用都不等于零消费。
 
-单独的助手对话 chat 需要 paid_chat。直连实测 gateway_probe 需要已核实的本地恢复点和 API 密钥管理授权，不能用 chat 替代。CC Switch 发出的导入请求不能当作直连恢复点。
+两级授权下 chat 与 gateway_probe 都需要敏感操作。直连实测 gateway_probe 需要已核实的本地恢复点，不能用 chat 替代。CC Switch 发出的导入请求不能当作直连恢复点。
 
 禁止直接读取或展示客户端配置、备份文件、进程环境和密钥。snapshot_ambiguous 时使用 gateway_status 返回的脱敏条目选择 backup_id。entry_verified 或 entry_matches 为真且文件有变化时，本模型条目仍匹配，不能据此建议回滚。
 
 ## 批量文本连通性
 
-使用 models probe（本地 MCP 为 model_probe）只预览，不用 chat 循环试错。可传 --models ID1,ID2 或 --key-id 限定范围。先展示每项的模型、密钥编号、协议、预计次数和预估美元总额，以及跳过项。预估不是实际账单。未获付费调用权限或无可测项则停止。只有用户明确确认这份清单后才用 models probe --confirm PLAN_ID（MCP 仅传 confirm）。清单属于当前授权，最长 30 分钟，新预览替换旧清单。
+使用 models probe（本地 MCP 为 model_probe）只预览，不用 chat 循环试错。可传 --models ID1,ID2 或 --key-id 限定范围。先展示每项的模型、密钥编号、协议、预计次数和预估美元总额，以及跳过项。预估不是实际账单。未获敏感操作授权或无可测项则停止。只有用户明确确认这份清单后才用 models probe --confirm PLAN_ID（MCP 仅传 confirm）。清单属于当前授权，最长 30 分钟，新预览替换旧清单。
 
 仅 probe_succeeded 且 billable_call_verified 为真算验证通过。skipped 表示未调用。probe_inconclusive、空回复、超时和中断不能证明模型不可用，可能已有花费，禁止自动补测。汇总时区分组合数和去重模型数。

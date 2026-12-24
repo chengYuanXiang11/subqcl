@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -18,6 +19,7 @@ var shortcuts = map[string]string{
 }
 
 func commandName(args []string) string {
+	args = cliAliases(args)
 	if len(args) == 0 {
 		return ""
 	}
@@ -32,6 +34,7 @@ func commandName(args []string) string {
 // A dry run is always dispatched through the existing read-only check. Never
 // drop an unsupported flag and accidentally fall through to a writing command.
 func normalizeCommands(args []string) ([]string, error) {
+	args = cliAliases(args)
 	if len(args) > 0 {
 		switch args[0] {
 		case "admin_request", "admin_create_user", "admin_credit", "admin_enable", "admin_disable":
@@ -125,7 +128,7 @@ func outputArgs(args []string) ([]string, string, error) {
 }
 
 func permissionNames(scopes []string) []string {
-	labels := map[string]string{"admin_access": "已开放管理权限", "me": "查看账号信息", "balance": "查看账户余额", "usage": "查看用量", "records": "查看消费明细", "keys": "查看密钥摘要", "models": "查询模型和报价", "finance": "查看信用额度和充值记录", "key_module": "管理 API 密钥", "paid_chat": "通过助手发起付费对话"}
+	labels := map[string]string{"admin_read": "查看管理摘要", "admin_access": "已开放管理权限", "me": "查看账号信息", "balance": "查看账户余额", "usage": "查看用量", "records": "查看消费明细", "keys": "查看密钥摘要", "models": "查询模型和报价", "finance": "查看信用额度和充值记录", "key_module": "管理 API 密钥", "paid_chat": "通过助手发起付费对话"}
 	names := []string{}
 	var finance, usage bool
 	for _, s := range scopes {
@@ -136,7 +139,11 @@ func permissionNames(scopes []string) []string {
 		usage = usage || s == "usage"
 	}
 	if finance && usage {
-		names = append(names, "查询和导出账户账单")
+		if slices.Contains(scopes, "two_level") && !slices.Contains(scopes, "sensitive_access") {
+			names = append(names, "查询账户账单")
+		} else {
+			names = append(names, "查询和导出账户账单")
+		}
 	}
 	return names
 }
@@ -144,6 +151,16 @@ func permissionNames(scopes []string) []string {
 func humanError(r result) string {
 	if r["state"] == "authorization_pending" {
 		return pairingMessage(r)
+	}
+	if field, ok := r["field"].(string); ok {
+		line := fmt.Sprintf("请修正参数 %s（%v）。", field, r["reason"])
+		if allowed := r["allowed"]; allowed != nil {
+			line += fmt.Sprintf("可选值 %v。", allowed)
+		}
+		if suggestion := r["did_you_mean"]; suggestion != nil {
+			line += fmt.Sprintf("建议核对 %v。", suggestion)
+		}
+		return line
 	}
 	if hint, _ := r["hint"].(string); hint != "" {
 		return hint
@@ -196,6 +213,11 @@ func (a app) waitExport(args []string, interval time.Duration) (result, error) {
 		}
 		next, e := a.run([]string{"billing_export", "--export-id", id})
 		if e != nil || next["export_id"] != id {
+			if e != nil {
+				out["poll_error"] = a.commandError("billing_export", e)["error"]
+			} else {
+				out["poll_error"] = protocol
+			}
 			out["hint"] = "未能核实导出进度，请保留原任务编号。不要重复创建。"
 			out["partial"] = true
 			out["next_action"] = "check_export"

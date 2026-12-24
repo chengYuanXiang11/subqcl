@@ -22,13 +22,13 @@ type command struct {
 const filters = "start end key_id:int group_id:int model endpoint"
 
 var commands = map[string]command{
-	"model_probe":        {"批量文本探测。先无 confirm 预览，列出模型、密钥编号、次数、估价和跳过项。仅本人确认此清单后传 confirm=plan_id，可能收费。勿重放。", "key_id:int models confirm", true, true},
+	"model_probe":        {"模型回归，不能代替已有接入实测 gateway_probe。先无 confirm 预览，列出模型、密钥编号、次数、估价和跳过项。仅本人确认此清单后传 confirm=plan_id，可能收费。勿重放。", "key_id:int models confirm", true, true},
 	"update_notice":      {"仅在本人主动询问或回应更新提醒时使用。current 查看本地运行版本，check 手动查新版，later 和 skip 需传提醒中的 version。不会安装更新。", "!action version", false, true},
 	"model_capabilities": {"仅当需要核实指定 Key 和模型的协议或客户端兼容性时查询。价格推荐直接用 model_offers。", "!key_id:int !model", true, false},
 
 	"gateway_diagnose": {"只读排查当前直连。多模型核对 gateway_status 后传对应条目的 backup_id。不得改用环境变量或其他 Key。", "!target backup_id", true, false},
 
-	"gateway_probe": {"用户明确要求再次实测时使用。会产生费用。先查看配置或换钥的 test_state，未确认结果时不可补测或换 Key。", "!target backup_id", true, true},
+	"gateway_probe": {"实测已配置的客户端条目，传 target 和对应 backup_id。会产生费用。先查看配置或换钥的 test_state，未确认结果时不可补测或换 Key。", "!target backup_id", true, true},
 
 	"gateway_status": {"仅用此工具的脱敏条目核对配置和恢复点，禁止读取或展示原始配置文件。文件匹配不代表已启用。", "", false, false},
 	"gateway_check":  {"留空 mode 查询当前目标可选方式。仅在 choices 中选择 direct、ccswitch 或 manual；未注册时先提供安装入口。指定模式后只读核对模型和协议。多把候选展示密钥名称和适用价，请本人选择，重名再附编号。", "!target mode key_id:int model skip_probe:boolean", true, false},
@@ -72,7 +72,7 @@ var commands = map[string]command{
 	"report":        {"按 model/key/endpoint/group/day 汇总费用，支持 baseline_start 和 baseline_end 对比。", filters + " group_by baseline_start baseline_end", true, false},
 	"export":        {"仅在用户要求时导出本机脱敏明细 CSV。", filters, true, true},
 	"admin_catalog": {"管理员查询当前服务端注册的管理接口，按 search 过滤、page 翻页。最终权限由管理后台核验。", "search page:int operation", true, false},
-	"admin_execute": {"按管理目录的操作名和参数执行。只接受明确请求，默认需设备管理权限。preview=true 只预览，request_id 用于去重。params 为 path、query、body 对象组成的 JSON 字符串，禁止凭据。", "!operation params preview:boolean request_id", true, true},
+	"admin_execute": {"按管理目录的操作名和参数执行。只接受明确请求，常规管理摘要只读，详情与写入需敏感操作。preview=true 只预览，request_id 用于去重。params 为 path、query、body 对象组成的 JSON 字符串，禁止凭据。", "!operation params preview:boolean request_id", true, true},
 }
 
 // Only return trusted command definitions. Never echo raw arguments or unknown names.
@@ -95,7 +95,11 @@ func (a app) userError(name string, data result, err error) result {
 		data["error"] = err
 		return data
 	}
-	return a.commandError(name, err)
+	out := a.commandError(name, err)
+	if err == problem("sensitive_access_required") && data["manage"] != nil {
+		out["manage"] = data["manage"]
+	}
+	return out
 }
 
 func (a app) commandError(name string, err error) result {
@@ -104,7 +108,19 @@ func (a app) commandError(name string, err error) result {
 		reason = network
 	}
 	out := result{"error": reason}
+	var issue *argumentIssue
+	if errors.As(err, &issue) {
+		for k, v := range issue.detail {
+			out[k] = v
+		}
+	}
 	switch reason {
+	case "npm_prefix_mismatch":
+		out["hint"] = "当前可执行文件与 npm 的全局安装位置不一致。请先核对 uninstall 返回的 cli_installations，不删除其他版本。"
+	case "account_slot_occupied":
+		out["hint"] = "该账号已有保存的授权，请用 accounts list 核对，明确撤销旧授权后再切换。"
+	case "account_not_saved":
+		out["hint"] = "没有可用的本站授权。请本人同意后执行 switch-account --new。"
 	case "probe_plan_invalid":
 		out["hint"] = "计划已过期、已使用或与当前设备不符。核对已发生的费用，需重新预览并确认。"
 	case "probe_scope_too_large":
@@ -129,8 +145,18 @@ func (a app) commandError(name string, err error) result {
 		out["hint"] = "原配置冲突，未强制覆盖。仅更新密钥时用 gateway_status 确认现有恢复点和目标，再按本人选择用 gateway_rotate。"
 	case "module_wait_ended", "device_busy":
 		out["hint"] = "原会话仍在等待或使用中。查 status 复用当前设备，不重复登录。"
+	case "sensitive_access_required":
+		out["hint"] = "请本人在当前设备开启敏感操作，授权后继续原任务。"
+		out["manage"] = a.site + "/profile/devices"
+		out["next_action"] = "authorize_sensitive"
+	case "billing_unavailable", "rate_limited":
+		if name == "billing_export" {
+			out["hint"] = "保留原任务编号，稍后仅查进度，不重复创建导出。"
+		} else {
+			out["hint"] = "稍后查询，勿自动重试写入或付费操作。"
+		}
 	case "key_module_required":
-		out["hint"] = "请在设备管理中开启 API 密钥管理，不需要长期开通普通付费对话。"
+		out["hint"] = "请本人在设备管理中开启敏感操作。旧版站点选择 API 密钥管理。"
 		out["manage"] = a.site + "/profile/devices"
 	case "operation_limit", "test_not_available":
 		out["hint"] = "未执行额外测试。先查原操作结果，不要自动重试。"
@@ -147,7 +173,7 @@ func (a app) commandError(name string, err error) result {
 		out["hint"] = "请用 " + a.cli() + " gateway status 核对目标、恢复点和文件状态，禁止读取原始配置或环境变量。"
 	case "admin_access_required":
 		out["manage"] = a.site + "/profile/devices"
-		out["hint"] = "请管理员本人在设备管理中为当前设备开启「开放管理权限」。只查看接口目录无需开启。"
+		out["hint"] = "请管理员本人在设备管理中为当前设备开启敏感操作。旧版站点选择开放管理权限。"
 	case "admin_web_required":
 		out["hint"] = "此操作需在管理后台完成敏感步骤，未获准时不要尝试其他入口。"
 	case "admin_required":
@@ -184,6 +210,8 @@ func (a app) commandError(name string, err error) result {
 	case "project_not_private":
 		out["hint"] = "当前项目的 .env.local 未确认被 Git 忽略。请使用 env 私有文件，不要将密钥提交到项目。"
 	case "host_managed_mcp":
+		out["next_action"] = "configure_host"
+		out["server_name"], out["command"], out["args"] = a.mcpName(), "npx", a.npxArgs(packageVersion, "mcp")
 		out["hint"] = "T3 管理 MCP，请使用宿主工具 t3_mcp_server_update。不要改写宿主设置，当前任务可以通过 CLI 继续。"
 	case "mcp_start_failed", "mcp_discovery_failed", "mcp_read_failed":
 		out["hint"] = "未通过 MCP 握手或只读调用。已授权时可先使用 CLI，请勿重新登录。"
@@ -216,7 +244,7 @@ func (a app) commandError(name string, err error) result {
 }
 
 func commandNames(admin bool) []string {
-	names := []string{"models probe", "billing export", "billing export --wait", "account overview", "models compare", "gateway doctor", "ccswitch status", "ccswitch import --dry-run", "docs --json", "models offers", "install", "setup", "skills install", "skills sync", "mcp install", "mcp repair", "mcp check", "update --check", "update --client", "update --later", "update --skip", "gateway connect", "gateway rotate", "gateway diagnose", "gateway probe", "gateway verify", "gateway disconnect", "gateway check", "gateway remember", "gateway status", "backup list", "rollback", "doctor", "permissions", "update", "uninstall", "login --wait", "login --start", "login --resume", "mcp"}
+	names := []string{"preflight", "switch-account", "accounts list", "accounts switch", "accounts revoke", "models probe", "billing export", "billing export --wait", "account overview", "models compare", "gateway doctor", "ccswitch status", "ccswitch import --dry-run", "docs --json", "models offers", "install", "setup", "skills install", "skills sync", "mcp install", "mcp repair", "mcp check", "update --check", "update --client", "update --later", "update --skip", "gateway connect", "gateway rotate", "gateway diagnose", "gateway probe", "gateway verify", "gateway disconnect", "gateway check", "gateway remember", "gateway status", "backup list", "rollback", "doctor", "permissions", "update", "uninstall", "login --wait", "login --start", "login --resume", "mcp"}
 	for name := range commands {
 		if !strings.HasPrefix(name, "login_") && (admin || !adminTool(name)) {
 			names = append(names, name)
@@ -246,7 +274,15 @@ func (s command) parameters() (map[string]string, []string) {
 	return types, required
 }
 func (s command) parse(buf []byte) (result, error) {
-	const bad = problem("invalid_arguments")
+	in, e := s.detailedParse(buf)
+	if e != nil {
+		return nil, problem("invalid_arguments")
+	}
+	return in, nil
+}
+
+func (s command) detailedParse(buf []byte) (result, error) {
+	bad := issue("arguments", "invalid_json")
 	var in result
 	if len(buf) > 131072 {
 		return nil, bad
@@ -259,10 +295,14 @@ func (s command) parse(buf []byte) (result, error) {
 	types, required := s.parameters()
 	for _, k := range required {
 		if in[k] == nil {
-			return nil, bad
+			return nil, issue(k, "required")
 		}
 	}
 	for k, v := range in {
+		if _, ok := types[k]; !ok {
+			return nil, unknownFlag(k, types)
+		}
+		bad := issue(k, "invalid_"+types[k])
 		switch types[k] {
 		case "string":
 			if x, ok := v.(string); !ok || strings.TrimSpace(x) == "" {
@@ -392,6 +432,9 @@ func (a app) server() *mcp.Server {
 			}
 			var data result
 			_, err := spec.parse(raw)
+			if err == problem("invalid_arguments") {
+				err = a.explainArguments(args)
+			}
 			if err == nil {
 				client := a
 				client.ctx = ctx

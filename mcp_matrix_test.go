@@ -7,6 +7,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -162,7 +163,7 @@ func TestMCPStdioMatrix(t *testing.T) {
 		}
 	}
 
-	const unauthorized = `{"state":"not_authorized"}`
+	const unauthorized = `{"state":"not_authorized","authenticated":false,"sensitive_access":false}`
 	const keyArgs = `{"key_id":55}`
 	const claudeArgs = `{"key_id":55,"target":"claude"}`
 	check(call("status", "{}", ""), unauthorized)
@@ -181,7 +182,17 @@ func TestMCPStdioMatrix(t *testing.T) {
 	if handoff["next_action"] != "show_authorization" || handoff["retry_at"] == nil || handoff["hint"] == nil {
 		t.Fatal("missing non-blocking pairing instructions")
 	}
+	originalHandoff := handoff
+	handoff = maps.Clone(handoff)
+	for _, k := range []string{"expires_at", "retry_at"} {
+		want := time.Unix(int64(handoff[k].(float64)), 0).Local().Format(time.RFC3339)
+		if handoff[k+"_local"] != want {
+			t.Fatal("bad local time", k)
+		}
+		delete(handoff, k+"_local")
+	}
 	check(handoff, fmt.Sprintf(`{"next_action":"show_authorization","retry_at":%.0f,"hint":%q,"state":"authorization_pending","user_code":"ABCD-EFGH-2345","verification_uri":"%s/devices","verification_uri_complete":"%s/devices#code=ABCD-EFGH-2345","expires_at":%.0f}`, handoff["retry_at"], handoff["hint"], server.URL, server.URL, handoff["expires_at"]))
+	handoff = originalHandoff
 	if !reflect.DeepEqual(handoff, call("status", "{}", "")) || !reflect.DeepEqual(handoff, call("login_start", "{}", "")) {
 		t.Fatal("did not reuse pending login")
 	}
@@ -189,7 +200,7 @@ func TestMCPStdioMatrix(t *testing.T) {
 	call("key_configure", claudeArgs, "authorization_pending")
 	token := exchange{"token", "client_id=subqcl&device_code=" + testToken("d") + "&grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code", fmt.Sprintf(`{"access_token":"%s","refresh_token":"%s","access_expires_at":4102444800,"expires_at":4102445800}`, testToken("a"), testToken("r"))}
 	status := exchange{"status", "", `{"state":"active","id":"0123456789abcdef0123456789abcdef","expires_at":4102445800,"balance":true,"usage":true,"paid_chat":true,"assistant":true}`}
-	const authorized = `{"state":"authorized","device":"01234567","expires_at":4102445800,"scope":["me","balance","usage","records","keys","models","paid_chat"],"permissions":["查看账号信息","查看账户余额","查看用量","查看消费明细","查看密钥摘要","查询模型和报价","通过助手发起付费对话"]}`
+	authorized := `{"state":"authorized","authenticated":true,"two_level":false,"sensitive_access":false,"admin_access":false,"admin_read":false,"key_module":false,"paid_chat":true,"finance":false,"expires_at_local":"` + time.Unix(4102445800, 0).Local().Format(time.RFC3339) + `","device":"01234567","manage":"` + server.URL + `/profile/devices#sensitive-0123456789abcdef0123456789abcdef","expires_at":4102445800,"scope":["me","balance","usage","records","keys","models","paid_chat"],"permissions":["查看账号信息","查看账户余额","查看用量","查看消费明细","查看密钥摘要","查询模型和报价","通过助手发起付费对话"]}`
 	if !reflect.DeepEqual(handoff, call("login_resume", "{}", "")) {
 		t.Fatal("early resume should reuse the pending request")
 	}
@@ -265,7 +276,7 @@ func TestMCPStdioMatrix(t *testing.T) {
 	}
 	enabled := status
 	enabled.reply = strings.Replace(status.reply, `"assistant":true`, `"assistant":true,"key_module":true`, 1)
-	check(call("status", "{}", "", enabled), strings.Replace(strings.Replace(authorized, `"paid_chat"`, `"key_module","paid_chat"`, 1), `"通过助手发起付费对话"`, `"管理 API 密钥","通过助手发起付费对话"`, 1))
+	check(call("status", "{}", "", enabled), strings.Replace(strings.Replace(strings.Replace(authorized, `"key_module":false`, `"key_module":true`, 1), `,"paid_chat"]`, `,"key_module","paid_chat"]`, 1), `"通过助手发起付费对话"`, `"管理 API 密钥","通过助手发起付费对话"`, 1))
 	readKey := exchange{reveal, envRequest, `{"id":55,"key":"` + testConfigKey + `","operation_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","group_id":7,"private":"never-display"}`}
 	// Only release the key after model visibility and protocol checks.
 	listModels := exchange{"actions/models", keyArgs, `{"models":[{"id":"demo"},{"id":"demo-flash"}]}`}

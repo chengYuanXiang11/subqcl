@@ -26,9 +26,9 @@ var adminAliases = map[string]struct{ op, fields, dest string }{
 	"ops status":    {"ops.status", "", "query"},
 }
 
-func adminShortcut(args []string) ([]string, error) {
+func resolveAdminShortcut(args []string) (string, command, []string, bool) {
 	if len(args) < 2 || args[0] != "admin" {
-		return args, nil
+		return "", command{}, nil, false
 	}
 	key, rest := args[1], args[2:]
 	if len(rest) > 0 && !strings.HasPrefix(rest[0], "--") {
@@ -37,13 +37,18 @@ func adminShortcut(args []string) ([]string, error) {
 		}
 	}
 	alias, ok := adminAliases[key]
+	return key, command{fields: alias.fields + " preview:boolean request_id"}, rest, ok
+}
+
+func adminShortcut(args []string) ([]string, error) {
+	key, spec, rest, ok := resolveAdminShortcut(args)
 	if !ok {
 		return args, nil
 	}
+	alias := adminAliases[key]
 	if len(rest) == 1 && rest[0] == "--help" {
 		return []string{"admin_catalog", "--operation", alias.op}, nil
 	}
-	spec := command{fields: alias.fields + " preview:boolean request_id"}
 	values, err := spec.arguments(rest)
 	if err != nil {
 		return nil, err

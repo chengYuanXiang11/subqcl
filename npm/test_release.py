@@ -79,6 +79,25 @@ class ReleaseTests(unittest.TestCase):
             release["publish"](self.pkgs)
         self.assertFalse(self.calls)
 
+    def test_mirror_sync_is_bounded_and_verifies_all_versions(self):
+        import json
+        calls = []
+        def fake(req, timeout):
+            if not isinstance(req, str):
+                self.assertEqual(req.get_method(), "PUT")
+                self.assertIsNone(req.get_header("Authorization"))
+                calls.append(req.full_url)
+                return io.BytesIO()
+            name = req.split("/")[-2]
+            return io.BytesIO(json.dumps({"name": name, "version": version,
+                                          "dist": {"integrity": name}}).encode())
+        with patch.dict(release, {"urlopen": fake}):
+            self.assertFalse(release["sync_mirror"](self.pkgs))
+            self.assertEqual(len(set(calls)), len(names))
+            self.pkgs[names[0]] = (None, names[0], "different")
+            with self.assertRaises(ValueError):
+                release["sync_mirror"](self.pkgs)
+
     def test_metadata_and_download_checks(self):
         verify = api["verify"]
         name = names[0]
@@ -150,6 +169,9 @@ class ReleaseTests(unittest.TestCase):
                 text = archive.read(guide).decode()
                 self.assertLess(len(text), 3000)
                 self.assertIn("/docs/tok", text)
+                self.assertIn("npx -y --include=optional --ignore-scripts subqcl@" + release["VERSION"] + " setup --client CLIENT", text)
+                self.assertNotIn("npm install -g", text)
+                self.assertIn("fallback_argv", text)
             self.assertIn("不要在聊天中展示凭据", skill)
             for feature in ("display_name", "role", "admin_catalog", "admin_execute"):
                 self.assertIn(feature, skill)

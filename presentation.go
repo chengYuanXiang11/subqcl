@@ -298,6 +298,8 @@ func present(name string, d object, format string) string {
 		add("状态", map[string]string{"completed": "已完成", "pending": "等待中", "queued": "排队中", "running": "正在生成", "failed": "失败", "expired": "已过期"}[plain(d["status"])])
 		add("明细条数", d["row_count"])
 		add("下载页面", d["download_page"])
+		add("查询错误", d["poll_error"])
+		add("文件状态", d["warning_code"])
 		add("下一步", d["hint"])
 	default:
 		flatten(&head, "", d)

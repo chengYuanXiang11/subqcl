@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"slices"
 	"time"
 )
 
@@ -12,11 +11,18 @@ import (
 // lock. A different device can never inherit a pending local command.
 func (a app) runWithModuleWait(args []string) (result, error) {
 	out, err := a.run(args)
-	if err != nil || out["state"] != "module_required" {
+	sensitive := err == problem("sensitive_access_required")
+	if !sensitive && (err != nil || out["state"] != "module_required") {
 		return out, err
 	}
 	id, _ := out["device"].(string)
-	if !idPattern.MatchString(id) || json.NewEncoder(a.loginProgress).Encode(out) != nil {
+	if sensitive {
+		// Only the explicit permission denial is safe to resume. In particular,
+		// never replay a successful write whose optional test was skipped.
+		out = a.userError(commandName(args), out, err)
+		out["state"] = "sensitive_access_required"
+	}
+	if a.loginProgress == nil || !idPattern.MatchString(id) || json.NewEncoder(a.loginProgress).Encode(out) != nil {
 		return nil, problem("handoff_failed")
 	}
 	a.expectedDevice = id
@@ -36,10 +42,13 @@ func (a app) runWithModuleWait(args []string) (result, error) {
 		if e != nil {
 			return nil, e
 		}
-		if status["state"] != "authorized" || status["device"] != id[:8] {
+		if status["state"] != "authorized" || status["manage"] != a.sensitiveURL(id) {
 			return nil, problem("device_changed")
 		}
-		if slices.Contains(status["scope"].([]string), "key_module") {
+		if ctx.Err() != nil {
+			return nil, problem("module_wait_ended")
+		}
+		if sensitive && status["sensitive_access"] == true || !sensitive && status["key_module"] == true {
 			return a.run(args)
 		}
 	}

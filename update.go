@@ -102,7 +102,7 @@ func (a app) update(args []string) (result, error) {
 		}
 		return true
 	})
-	out := result{"current": packageVersion, "available": remote, "newer": diff > 0, "changed": false}
+	out := result{"current": packageVersion, "available": remote, "newer": diff > 0, "changed": false, "cli_installations": installations()}
 	if v := releaseHighlights(topics); diff > 0 && len(v) > 0 {
 		out["highlights"] = v
 	}
@@ -141,13 +141,20 @@ func (a app) update(args []string) (result, error) {
 		return nil, storage
 	}
 	root, e = filepath.EvalSymlinks(root)
-	if e != nil {
+	if e != nil && !os.IsNotExist(e) {
 		return nil, storage
 	}
-	rel, e := filepath.Rel(filepath.Join(root, "subqcl"), exe)
-	if e != nil || !filepath.IsLocal(rel) || !strings.HasPrefix(rel, "node_modules"+string(os.PathSeparator)) {
+	rel, pathErr := filepath.Rel(filepath.Join(root, "subqcl"), exe)
+	if e != nil || pathErr != nil || !filepath.IsLocal(rel) || !strings.HasPrefix(rel, "node_modules"+string(os.PathSeparator)) {
+		// Managed native copies and npx launches do not own a global prefix.
 		out["state"] = "manual"
-		out["hint"] = "当前为独立安装，请从本站下载匹配的原生版本，或使用 npm install -g subqcl@" + remote + " --include=optional --ignore-scripts"
+		out["next_action"] = "install_client"
+		if client == "" {
+			client = "CLIENT"
+			out["next_action"] = "choose_client"
+		}
+		out["next_argv"] = append(append([]string{"npx"}, a.npxArgs(remote, "install")...), "--client", client)
+		out["hint"] = "独立安装请按 next_argv 同步当前客户端，CLIENT 换成当前宿主。保留授权，无需全局安装。也可从本站下载校验后的原生包。"
 		return out, nil
 	}
 	// Stage under the same filesystem. The existing global bin shims continue

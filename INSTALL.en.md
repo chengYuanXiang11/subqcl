@@ -1,36 +1,26 @@
-# TOK assistant 0.12.1
+# TOK assistant 0.12.2
 
-Setup alone must not change models or keys or run paid requests.
+Use only https://tok.my and reuse the same account. Stop on a site mismatch. For existing remote OAuth or no terminal, use /mcp on this site. The user approves access. Check connection_status and suggest reconnecting in the same client if tools are missing.
 
-## 1. Check and install
+## Local setup
 
-Default to https://tok.my. Keep any explicit environment flags before all subcommands. Stop on site mismatch. Reuse existing remote OAuth per section 3.
+Replace CLIENT with the current host ID, such as workbuddy, codex or codex-desktop. Run once.
 
-Run subqcl --help initially or on account/site/client changes. If requested and missing or old, run `npm install -g subqcl@0.12.1 --include=optional --ignore-scripts --registry=https://registry.npmjs.org/`. Without Node use /downloads/subqcl/manifest.json and verify SHA-256. Do not downgrade.
+```sh
+npx -y --include=optional --ignore-scripts subqcl@0.12.2 setup --client CLIENT
+```
 
-Connect with subqcl setup --client <client>. Install only with subqcl install --client <client>. Distinguish codex from codex-desktop and claude from claude-desktop. Use subqcl install --help only for unknown hosts. For host_managed_mcp use subqcl skills install --client codex and the host's own MCP manager. Check gateway_status.version and site on tok-local or the server named by --help. Continue via verified CLI if tools have not loaded. Report that limitation.
+Load the Skill after installation. The installer repairs missing official references and preserves custom files and other services. For installation alone replace setup with install and stop. No global installation is needed. Without Node, use this site's /downloads/subqcl/manifest.json and verify the native archive with SHA-256. Keep any newer release.
 
-## 2. Local approval
+In examples, subqcl means the returned executable or a verified local binary. Use cli_argv as the command prefix, passing arguments separately and site flags only once. Check site and version with subqcl --help. For a native binary use subqcl setup --client CLIENT to connect or subqcl install --client CLIENT to install only.
 
-Use connection from setup or run subqcl status. Reuse authorized or authorization_pending. Only on a connection request with not_authorized run subqcl login --start.
+## Follow the result
 
-Immediately show [Open TOK approval](verification_uri_complete), manual verification_uri, user_code and local deadline expires_at from the response. Let the user open and approve it. Never request secrets or callbacks.
+- Follow next_action and hint. For show_authorization use verification_uri_complete, verification_uri, user_code and expires_at from connection for the link, backup URL, pairing code and deadline. End the turn and let the user approve.
+- After approval use account_overview once. If local tok-local is unavailable, run fallback_argv for subqcl account overview to resume the pairing. Verify gateway_status.version and site when the host loads the tools.
+- If connection is absent check subqcl status. Use subqcl login --start only if requested and unauthorized. Use subqcl login --resume for a single status check. Avoid duplicate requests on device_busy.
+- For host_managed_mcp register through the host. Codex can use subqcl skills install --client codex separately. Run install again with the same version for missing references. Preserve custom files.
 
-End the turn immediately after sharing the link. Never poll in chat. After approval the next read, e.g. subqcl account overview, resumes the grant. Use subqcl login --resume only for a single check. Reuse pending requests. Stop on denial or expiry. Beware device_busy.
+## Queries
 
-## 3. Remote approval
-
-Use host OAuth on this site's /mcp (Streamable HTTP). Check connection_status. If missing, reconnect or start a fresh chat in this client without a new login.
-
-## 4. Finish
-
-Install-only: stop. Otherwise use account_overview once for identity, grants, balance and daily usage. Use role, never infer it from permissions. Use wallet or allowed balance fields, report with group_by=model for actual_cost in USD. Explain gaps. Check server code and preserve services.
-
-
-Only show meta.update notices when notify is true. Never upgrade without consent.
-
-## Reference
-
-Use the Skill. For usage, rules and inference examples consult the official /docs/tok guide within site limits. For account data query directly. For unclear arguments check help or tool schemas before anonymous same-site docs. Use subqcl models offers --all for prices and keys. Compare with subqcl models compare --input-tokens N --output-tokens M --runs R. For requested exports, use subqcl billing export with filters and --wait last. Resume only by export_id. For Skill only keep the whole subqcl folder from tok-agent.zip.
-
-Use sanitized diagnostics. Never read secrets. Preview with subqcl models probe and wait for explicit approval of scope and cost.
+Read wallet or permitted balance fields and actual_cost for daily usage with group_by=model. Use subqcl models offers --all for quotes, subqcl models compare for estimates and subqcl billing export for requested exports. See the [product manual](/docs/tok), [Skill](/skills/subqcl/SKILL.md) and [account reference](/skills/subqcl/references/account.md). Only write or spend on request. Confirm scope and cost before batch tests.

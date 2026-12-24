@@ -31,19 +31,24 @@ var priorReferences = map[string][]string{
 		"d96bbfe52d7a4de5b3e54bce7dc47643d9431e3ccb7e688ebfe860db9489b87b",
 	},
 	"references/account.md": {
+		"ccffecfecc7c09d3aa93ad0f03ce55154d4a73c63e873846326638fa908031df",
+		"f544935aa7ff8c23ceb1b47ceec9778d196e69683d464e40d73469cda8ce106a",
 		"7b439953ed6c4d9db7e7e75cc8c4a885bf170979bbdf4eafbb1bb7aaa403f4d0",
 		"87d458a3519fa82fd4ee33dafee020ace39b6b9812107e0d3b517b42c6500228",
 	},
 	"references/billing.md": {
+		"5a35548c2863747f6745908bb39c1c3168840cc864104a745479012612053a30",
 		"df6c9040c3417ded59596b38ee580e86f86d50823e3f3ce9f312b9981782f3ac",
 		"5d37c993013048388ecf2038a416a18efdb6cdf1ac9b1711c20190b6dc687dfd",
 		"68d8095d1fbf48de5222ef9e23c7630a7932097b70193cfc52b6eb9bd3e993aa",
 	},
 	"references/diagnosis.md": {
+		"4d817fe04fc1a02cf78cb46902855bf60e62b8f51c61c4d30a0658965257d738",
 		"7f687ad4d859b580cf8d2acb44a778c46dc0e1ffcb9e384917e1828871223056",
 		"3a98e57e17a96608319997f0840d8332564e23869ae2b37b875d4605900de122",
 	},
 	"references/gateway.md": {
+		"696fa7194cffe15e679d454a60d780eb260c511bb73f95b6321d3db7d0cf5bdc",
 		"fdd2ae373ddfebc3018a3ead736a15196f1341c6e87f4cc88991c419c4430854",
 		"7335effcb1564798021bf24af1054063a7a4f52fee878d6d9648f9ebeef4d39f",
 		"6ffb82e762c319904adfb032d024bf689142ce1b6eeb14c7df039c5fff6b019e",
@@ -57,6 +62,7 @@ var priorReferences = map[string][]string{
 		"ae64a333f830e038791da7bfac44775cb9a700da3eafcb1328a1a17e1777af46",
 	},
 	"references/presentation.md": {
+		"a13e9645f430a0682500877c54256550e36b4a40a566b2f86b6a138c4d831baf",
 		"264db19b135e87e3545dbe4fd635df2b5740bde810fa66ae87b9f8ba41b19cfb",
 		"e880246d1c639b9ae1d4225a5a03ff932e308535494eaf9b631b7dc94e372933",
 	},
@@ -98,7 +104,10 @@ func skillReferences(home, root string, readOnly bool) ([]change, error) {
 // Previous signed-off release contents. Local edits are never replaced.
 func knownSkill(b []byte) bool {
 	switch digest(b) {
-	case "5a622eda0ef13c3afeba2b268e975a65715b3ec5253cd9b628daefef725dfd49",
+	case "e0afeeb84d68dc44a5791214625b4965d4e7c9b058b5cc47ebc2d4f333df1ed9",
+		"9c4754dccca56cd06e2def727f47b7e2ba0d2cd75461965e27bc2f884f954748",
+		"1b89310558d18ceac341a04e9fcde64925b45035a390f97241376d1952a3d80a",
+		"5a622eda0ef13c3afeba2b268e975a65715b3ec5253cd9b628daefef725dfd49",
 		"b3c88eb9d59557fbf8372c76943696f68fda32f3cb1bb44b0f8faa321bccc732",
 		"f0f5b87c3b947ef45f5c5b6325df3cea9c511b8ea4aeb64c227c0329dfa830b7",
 		"b4c69b61e0c3c4a551892798699fdb9c6db5f6ad8fb8ba26ad16a6474eeb9091",
@@ -430,7 +439,7 @@ func (a app) setupClient(action, client string) (result, error) {
 	if client == "" || client == "auto" {
 		client, e = resolveTarget("auto")
 		if e != nil {
-			return result{"state": "choose_client", "clients": localClients}, nil
+			return result{"state": "choose_client", "next_action": "choose_client", "clients": localClients}, nil
 		}
 	}
 	if guided(client) {
@@ -524,7 +533,17 @@ func (a app) setupClient(action, client string) (result, error) {
 			return nil, e
 		}
 		out["server_name"] = a.mcpName()
+		if installation, err := a.installationID(true); err == nil {
+			out["installation_id"] = installation
+		}
+		// npx only lends us its PATH during bootstrap. Keep the verified
+		// executable and site arguments together for all subsequent commands.
+		delete(out, "fallback")
 		out["executable"] = exe
+		prefix := append([]string{exe}, a.siteArgs()...)
+		out["cli_argv"] = prefix
+		out["fallback_argv"] = append(prefix, "account", "overview")
+		out["cli_installations"] = installations()
 		out["mcp"] = "handshake_and_read_verified"
 		out["tools"] = count
 		if !bytes.Equal(b, data) {
@@ -580,5 +599,13 @@ func (a app) setupArgs(args []string) (result, error) {
 		}
 	}
 	out["connection"] = status
+	switch status["state"] {
+	case "authorized":
+		out["next_action"] = "account_overview"
+		out["hint"] = "已连接。用 account_overview 查询一次概况。当前会话未加载本地 MCP 时按参数数组执行 fallback_argv。"
+	case "authorization_pending":
+		out["next_action"] = status["next_action"]
+		out["hint"] = status["hint"]
+	}
 	return out, nil
 }

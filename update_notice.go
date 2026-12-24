@@ -298,6 +298,12 @@ func (a app) runUserCommand(args []string, mcp bool) (result, error) {
 		a.scheduleRelease(time.Now(), a.startReleaseWorker)
 	}
 	data, err := a.run(args)
+	if err == problem("invalid_arguments") {
+		err = a.explainArguments(args)
+	}
+	if data != nil {
+		a.enrich(data, commandName(args))
+	}
 	if !eligible || err != nil || data == nil || data["state"] == "not_authorized" || data["state"] == "authorization_pending" {
 		return data, err
 	}

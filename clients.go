@@ -13,8 +13,8 @@ var localClients = []string{"codex", "codex-desktop", "claude", "claude-desktop"
 var guidedClients = []string{"trae", "codebuddy", "qoder", "cline", "roo", "kilo", "continue", "qwen", "aider", "goose", "zed", "jetbrains", "cherry-studio", "chatbox", "chatwise", "5ire", "t3", "chatgpt", "claude-web", "dify", "n8n", "open-webui", "lobechat", "anythingllm"}
 
 func (a app) hostInstructions(client string) result {
-	return result{"client": client, "state": "manual_setup_required", "writes": false, "site": a.site,
-		"server_name": a.mcpName(), "command": "subqcl", "args": a.scopedArgs("mcp"), "remote_url": a.site + "/mcp",
+	return result{"client": client, "state": "manual_setup_required", "next_action": "configure_host", "writes": false, "site": a.site,
+		"server_name": a.mcpName(), "command": "npx", "args": a.npxArgs(packageVersion, "mcp"), "remote_url": a.site + "/mcp",
 		"guide": a.site + "/skills/subqcl/clients/hosts.md", "gateway_choices": gatewayMethods(client),
 		"hint": "核对当前宿主支持的接入方式。仅在支持时选择本地 stdio 或远程 OAuth，未检测到工具前不能报告连接成功。"}
 }

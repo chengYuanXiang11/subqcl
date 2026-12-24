@@ -133,6 +133,43 @@ def run_tests(packages, tmp):
             check(run("npx","--yes","subqcl@latest","--version") == VERSION, "npx failed")
             check(sorted(downloaded) == ["subqcl","subqcl-"+host], "Unexpected npx downloads")
             check(json.loads(run("npx","--yes","subqcl@latest","status"))["state"] == "not_authorized","npx status")
+            # Bootstrap without a global installation or any real device traffic.
+            # A synthetic pending grant is not due to poll during this test.
+            fresh("setup")
+            saved = env.copy()
+            home = tmp / "new user"
+            state = home / ".config/subqcl"
+            state.mkdir(parents=True, mode=0o700)
+            pending = state / "session.json"
+            pending.write_text(json.dumps({"Site":"https://subaihubda.koudingvip.com",
+                "verification_uri":"https://subaihubda.koudingvip.com/devices",
+                "device_code":"a"*32+"."+"d"*43,"user_code":"ABCD-EFGH-2345",
+                "interval":5,"next":4102444800,"expires_at":4102445800}))
+            pending.chmod(0o600)
+            prefix = tmp / "no-global"
+            env.update(HOME=str(home), npm_config_prefix=str(prefix), npm_config_omit="optional")
+            launch = ["npx","-y","--include=optional","--ignore-scripts","subqcl@"+VERSION]
+            setup = [*launch,"--env","dev","setup","--client","workbuddy"]
+            result = json.loads(run(*setup))
+            check(result["next_action"] == "show_authorization" and
+                  result["connection"]["user_code"] == "ABCD-EFGH-2345", "Pairing was not reused")
+            check(not (prefix/"bin/subqcl").exists() and not (prefix/"lib/node_modules/subqcl").exists(), "Unexpected global install")
+            executable = Path(result["executable"])
+            check(executable.is_file() and executable.resolve().parent == (state/"bin").resolve(), "Transient MCP path")
+            check(result["fallback_argv"] == [str(executable),"--env","dev","account","overview"], "Unscoped fallback")
+            config = json.loads((home/".workbuddy/mcp.json").read_text())
+            check(config["mcpServers"]["tok-local-dev"] == {"command":str(executable),"args":["--env","dev","mcp"]}, "Transient MCP registration")
+            reference = home / ".workbuddy/skills/subqcl/references/account.md"
+            reference.rename(home/"missing-reference")
+            check(json.loads(run(*setup))["skill"] == "saved" and reference.is_file(), "Missing Skill references not repaired")
+            check(not json.loads(run(*setup))["changed"], "Repeated setup changed files")
+            Path(env["npm_config_cache"]).rename(tmp/"detached-npx-cache")
+            env["PATH"] = str(home / "empty-path")
+            check(json.loads(run(*result["cli_argv"],"mcp","check","--client","workbuddy"))["tools"] == 41, "MCP depended on npm cache or PATH")
+            pending.rename(home/"expired-fixture")
+            run(*result["fallback_argv"],error="login_required")
+            env = saved
+            print("Pinned npx setup, pending reuse, missing reference repair and cache-free MCP passed")
             cli = tmp/host/"bin/subqcl"
             check(run(cli,"--version")==VERSION,"npm version")
             info=json.loads(run(cli,"--help"))
@@ -195,7 +232,17 @@ def run_tests(packages, tmp):
             run("npm","install","--prefix",project,"--omit=optional","subqcl@latest")
             run(project/"node_modules/.bin/subqcl","--help",error="native_package_missing")
             check(downloaded==["subqcl"],"Unexpected native fetch with --omit=optional")
-            print("Global CLI, npx, missing dependency, version and digest tests passed")
+            # Only the active temporary npm prefix can be detached.
+            fresh("uninstallation")
+            uninstall_prefix = tmp / "uninstall-only"
+            run("npm","install","--global","--prefix",uninstall_prefix,"subqcl@latest")
+            env["npm_config_prefix"] = str(uninstall_prefix)
+            cli = uninstall_prefix/"bin/subqcl"
+            scope = ("uninstall", "--client", "workbuddy", "--npm-global")
+            check(json.loads(run(cli,*scope))["changed"] is False and cli.exists(), "Uninstall preview changed CLI")
+            check(json.loads(run(cli,*scope,"--confirm"))["state"]=="uninstalled", "Uninstall did not remove current package")
+            check(not cli.exists() and (tmp/host/"bin/subqcl").exists(), "Uninstall touched another prefix or left a stale entry")
+            print("Global CLI, npx, missing dependency, version, digest and scoped uninstall passed")
         finally:
             server.shutdown()
 

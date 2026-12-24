@@ -8,6 +8,6 @@ wallet 一次返回 account_id、as_of、可用额、现金、授信、已用和
 
 只查总额时用 billing --kind summary，结果满足请求就停止，不例行查 report 或用脚本复算。按自然月取当地月初至下月月初，勿用近 30 日替代。
 
-仅用户要求时导出。CLI 用 billing export --start START --end END --timezone Asia/Shanghai --billing-type balance --wait（示例为北京时间、钱包支付，按请求调整）。--wait 放最后，由 CLI 等待，不自行 sleep。超时后仅用 billing export --export-id ID --wait 继续。MCP 的 billing_export 不传 --wait，首次传筛选条件，之后按 poll_after_seconds 间隔仅传 export_id 查进度。若未取得任务编号且创建结果不明，先核对任务，不重建。完成后返回 download_page，需本人登录下载。不要反复创建或用用量 CSV 替代账单。权限不足时区分助手设备财务权限和业务 API Key 的账单查询开关，不代开，不查其他账号。
+仅用户要求时导出。CLI 用 billing export --start START --end END --timezone Asia/Shanghai --billing-type balance --wait（示例为北京时间、钱包支付，按请求调整）。--wait 放最后，由 CLI 等待，不自行 sleep。超时后仅用 billing export --export-id ID --wait 继续。MCP 的 billing_export 不传 --wait，首次传筛选条件，之后按 poll_after_seconds 间隔仅传 export_id 查进度。若未取得任务编号且创建结果不明，先核对任务，不重建。完成后返回 download_page，需本人登录下载。不要反复创建或用用量 CSV 替代账单。导出需敏感操作授权。权限不足时区分设备授权和业务 API Key 的账单查询开关，不代开，不查其他账号。
 
-导出任务完成时直接提供下载入口，不重新拉取全部明细制作工作簿，除非用户明确要求自定义文件。账号限额用 quotas。rpm 和 tpm 为 0 表示该层未设置上限，仍受其他限制；指定分组时用 group_id 查询实际适用的每分钟请求上限。不要按账号值推断平台总量。
+download_available=false 时保留任务编号，说明文件暂不可用，不重新创建。其余完成的任务提供下载入口，不重新拉取全部明细制作工作簿，除非用户明确要求自定义文件。账号限额用 quotas。rpm 和 tpm 为 0 表示该层未设置上限，仍受其他限制；指定分组时用 group_id 查询实际适用的每分钟请求上限。不要按账号值推断平台总量。

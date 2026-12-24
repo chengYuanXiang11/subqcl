@@ -9,11 +9,19 @@ import (
 // Share the MCP field definitions with the CLI. Never interpret arbitrary
 // command names or accept a mixture of JSON and flags.
 func (s command) arguments(args []string) (result, error) {
+	in, e := s.detailedArguments(args)
+	if e != nil {
+		return nil, problem("invalid_arguments")
+	}
+	return in, nil
+}
+
+func (s command) detailedArguments(args []string) (result, error) {
 	if len(args) == 0 {
-		return s.parse([]byte("{}"))
+		return s.detailedParse([]byte("{}"))
 	}
 	if len(args) == 1 && !strings.HasPrefix(args[0], "--") {
-		return s.parse([]byte(args[0]))
+		return s.detailedParse([]byte(args[0]))
 	}
 	fields, _ := s.parameters()
 	in := result{}
@@ -21,27 +29,33 @@ func (s command) arguments(args []string) (result, error) {
 		flag := args[0]
 		args = args[1:]
 		if !strings.HasPrefix(flag, "--") {
-			return nil, problem("invalid_arguments")
+			return nil, issue("arguments", "unexpected_positional")
 		}
 		key, value, inline := strings.Cut(flag[2:], "=")
 		key = strings.ReplaceAll(key, "-", "_")
 		kind, ok := fields[key]
-		if !ok || in[key] != nil {
-			return nil, problem("invalid_arguments")
+		if !ok {
+			return nil, unknownFlag(key, fields)
+		}
+		if in[key] != nil {
+			return nil, issue(key, "duplicate")
 		}
 		if kind == "boolean" {
 			if !inline {
 				value = "true"
+				if len(args) > 0 && !strings.HasPrefix(args[0], "--") {
+					value, args = args[0], args[1:]
+				}
 			}
 			if value != "true" && value != "false" {
-				return nil, problem("invalid_arguments")
+				return nil, issue(key, "invalid_boolean", "true", "false")
 			}
 			in[key] = value == "true"
 			continue
 		}
 		if !inline {
 			if len(args) == 0 || strings.HasPrefix(args[0], "--") {
-				return nil, problem("invalid_arguments")
+				return nil, issue(key, "missing_value")
 			}
 			value = args[0]
 			args = args[1:]
@@ -49,18 +63,22 @@ func (s command) arguments(args []string) (result, error) {
 		if kind == "string" {
 			in[key] = value
 		} else {
+			if !json.Valid([]byte(value)) {
+				return nil, issue(key, "invalid_"+kind)
+			}
 			in[key] = json.Number(value)
 		}
 	}
 	raw, err := json.Marshal(in)
 	if err != nil {
-		return nil, problem("invalid_arguments")
+		return nil, issue("arguments", "invalid_number")
 	}
-	return s.parse(raw)
+	return s.detailedParse(raw)
 }
 
 func (a app) help(name string, s command) result {
 	out := s.help(name)
+	addFlagReference(out, name, s)
 	fields, required := s.parameters()
 	if len(fields) == 0 {
 		return out
@@ -71,6 +89,7 @@ func (a app) help(name string, s command) result {
 			keys = append(keys, k)
 		}
 		sort.Strings(keys)
+		// flags is one example. flag_options is exhaustive.
 		keys = keys[:1]
 	}
 	switch name {
@@ -102,6 +121,11 @@ func (a app) help(name string, s command) result {
 		v := values[k]
 		if v == "" {
 			v = "<" + k + ">"
+		}
+		if fields[k] == "boolean" {
+			ex[k] = true
+			line += " --" + strings.ReplaceAll(k, "_", "-")
+			continue
 		}
 		if fields[k] == "string" {
 			ex[k] = v
@@ -145,5 +169,16 @@ func (a app) reference() result {
 		d["inputSchema"] = commandSchema(s)
 		docs[name] = d
 	}
-	return result{"version": version, "site": a.site, "commands": docs, "aliases": result{"models offers": "model_offers", "models probe": "model_probe", "models compare": "model_compare"}}
+	aliases := result{}
+	for k, v := range shortcuts {
+		if !adminTool(v) {
+			aliases[k] = v
+		}
+	}
+	for k := range docs {
+		if strings.Contains(k, "_") && !strings.HasPrefix(k, "login_") {
+			aliases[strings.ReplaceAll(k, "_", " ")] = k
+		}
+	}
+	return result{"version": version, "site": a.site, "commands": docs, "aliases": aliases, "preflight_tasks": taskNames()}
 }

@@ -20,14 +20,15 @@ import (
 	"time"
 )
 
-const version = "0.12.1"
+const version = "0.12.2"
 
 // Default site for the standalone client. Never take a credential destination from a project,
 // an environment variable or the server's token response.
 var origin = productionSite
 
 type app struct {
-	sharedRead     bool // read lock held; refresh only under an exclusive lock
+	sessionFile    string // Optional per-site inactive account slot, never a path from input.
+	sharedRead     bool   // read lock held; refresh only under an exclusive lock
 	keyName        string
 	expectedDevice string
 	boundGroup     int64
@@ -124,7 +125,7 @@ func (a app) send(req *http.Request, out any) error {
 				return problem("admin_client_upgrade_required")
 			}
 			switch fail.Error {
-			case "empty_completion", "incomplete_completion", "probe_plan_invalid", "probe_scope_too_large", "list_changed", "export_not_found", "export_expired", "key_module_required", "operation_limit", "test_not_available", "configuration_changed", "probe_budget_exceeded", "gateway_timeout", "gateway_invalid_request", "protocol_mismatch", "model_unavailable", "protocol_unverified", "capabilities_unavailable", "key_disabled", "key_expired", "key_quota_exhausted", "key_rejected", "ip_restricted", "insufficient_balance", "subscription_expired", "group_unavailable", "gateway_forbidden", "gateway_unavailable", "invalid_model_list", "pricing_unavailable", "operation_failed", "invalid_request", "admin_required", "admin_access_required", "admin_web_required", "admin_operation_pending", "operation_unavailable", "account_activation_unavailable", "admin_device_unsupported", "admin_operation_forbidden", "admin_verification_required", "admin_acknowledgement_required", "account_already_exists", "admin_client_upgrade_required", "request_id_conflict", "receipt_not_found", "target_unavailable", "unknown_action", "authorization_pending", "slow_down", "access_denied", "expired_token", "access_expired", "insufficient_scope", invalid, "verification_unavailable":
+			case "sensitive_access_required", "billing_unavailable", "rate_limited", "empty_completion", "incomplete_completion", "probe_plan_invalid", "probe_scope_too_large", "list_changed", "export_not_found", "export_expired", "key_module_required", "operation_limit", "test_not_available", "configuration_changed", "probe_budget_exceeded", "gateway_timeout", "gateway_invalid_request", "protocol_mismatch", "model_unavailable", "protocol_unverified", "capabilities_unavailable", "key_disabled", "key_expired", "key_quota_exhausted", "key_rejected", "ip_restricted", "insufficient_balance", "subscription_expired", "group_unavailable", "gateway_forbidden", "gateway_unavailable", "invalid_model_list", "pricing_unavailable", "operation_failed", "invalid_request", "admin_required", "admin_access_required", "admin_web_required", "admin_operation_pending", "operation_unavailable", "account_activation_unavailable", "admin_device_unsupported", "admin_operation_forbidden", "admin_verification_required", "admin_acknowledgement_required", "account_already_exists", "admin_client_upgrade_required", "request_id_conflict", "receipt_not_found", "target_unavailable", "unknown_action", "authorization_pending", "slow_down", "access_denied", "expired_token", "access_expired", "insufficient_scope", invalid, "verification_unavailable":
 				return fail.Error
 			}
 		}
@@ -135,7 +136,12 @@ func (a app) send(req *http.Request, out any) error {
 	}
 	return nil
 }
-func (a app) path() string { return filepath.Join(a.dir, "session.json") }
+func (a app) path() string {
+	if a.sessionFile != "" {
+		return filepath.Join(a.dir, a.sessionFile)
+	}
+	return filepath.Join(a.dir, "session.json")
+}
 func (a app) load() (s session, err error) {
 	info, err := os.Lstat(a.path())
 	if os.IsNotExist(err) {
@@ -277,19 +283,22 @@ func (identity accountIdentity) addTo(out result) result {
 func (a app) query(action string, s session) (result, error) {
 	var data struct {
 		accountIdentity
-		Finance        bool     `json:"finance"`
-		KeyModule      bool     `json:"key_module"`
-		PaidChat       bool     `json:"paid_chat"`
-		AdminAccess    bool     `json:"admin_access"`
-		Available      string   `json:"available"`
-		Cash           string   `json:"cash_balance"`
-		Limit          string   `json:"credit_limit"`
-		Used           string   `json:"credit_used"`
-		Remaining      string   `json:"credit_remaining"`
-		Frozen         string   `json:"frozen_balance"`
-		Arrears        string   `json:"arrears"`
-		TotalRecharged *float64 `json:"total_recharged"`
-		Assistant      bool     `json:"assistant"`
+		Finance         bool     `json:"finance"`
+		KeyModule       bool     `json:"key_module"`
+		PaidChat        bool     `json:"paid_chat"`
+		SensitiveAccess bool     `json:"sensitive_access"`
+		AdminRead       bool     `json:"admin_read"`
+		TwoLevel        bool     `json:"two_level"`
+		AdminAccess     bool     `json:"admin_access"`
+		Available       string   `json:"available"`
+		Cash            string   `json:"cash_balance"`
+		Limit           string   `json:"credit_limit"`
+		Used            string   `json:"credit_used"`
+		Remaining       string   `json:"credit_remaining"`
+		Frozen          string   `json:"frozen_balance"`
+		Arrears         string   `json:"arrears"`
+		TotalRecharged  *float64 `json:"total_recharged"`
+		Assistant       bool     `json:"assistant"`
 
 		StateName string          `json:"state"`
 		ID        json.RawMessage `json:"id"`
@@ -377,7 +386,16 @@ func (a app) query(action string, s session) (result, error) {
 			}
 
 		}
-		return data.accountIdentity.addTo(result{"state": "authorized", "device": id[:8], "scope": scope, "permissions": permissionNames(scope), "expires_at": data.Expires}), nil
+		if data.TwoLevel {
+			scope = append(scope, "two_level")
+		}
+		if data.SensitiveAccess {
+			scope = append(scope, "sensitive_access")
+		}
+		if data.AdminRead && data.Role == "admin" {
+			scope = append(scope, "admin_read")
+		}
+		return data.accountIdentity.addTo(result{"state": "authorized", "authenticated": true, "device": id[:8], "manage": a.sensitiveURL(id), "scope": scope, "permissions": permissionNames(scope), "expires_at": data.Expires, "two_level": data.TwoLevel, "sensitive_access": data.SensitiveAccess, "admin_access": data.AdminAccess && data.Role == "admin", "admin_read": data.AdminRead && data.Role == "admin", "key_module": data.KeyModule, "paid_chat": data.PaidChat, "finance": data.Finance}), nil
 	}
 }
 
@@ -388,6 +406,19 @@ func (a app) run(args []string) (out result, err error) {
 	}
 	if len(args) == 2 && args[0] == "admin" && args[1] == "--help" {
 		return adminHelp(a)
+	}
+	if h, handled := a.localHelp(args); handled {
+		return h, nil
+	}
+	if len(args) > 0 {
+		switch args[0] {
+		case "preflight":
+			return a.preflight(args[1:])
+		case "switch-account", "switch_account", "accounts":
+			return a.manageAccounts(args)
+		case "uninstall":
+			return a.uninstallClient(args[1:])
+		}
 	}
 	var normalErr error
 	args, normalErr = normalizeCommands(args)
@@ -426,7 +457,7 @@ func (a app) run(args []string) (out result, err error) {
 	}
 	if len(args) > 0 && (args[0] == "backup" || args[0] == "rollback" || args[0] == "gateway") {
 		if len(args) == 2 && args[1] == "--help" {
-			return result{"usage": []string{"gateway status", "gateway rotate '<json>' [--wait]", "gateway diagnose <target> [backup_id]", "gateway probe <target> [backup_id] [--wait]", "gateway connect '<json>' [--wait]", "gateway verify ['<json>']", "gateway disconnect --target <client>", "gateway remember <target> direct|ccswitch|manual|clear", "gateway check '<json>'", "backup list", "rollback [--target client | --id backup_id]"}}, nil
+			return a.runHelpIndex(), nil
 		}
 		if args[0] == "gateway" {
 			if len(args) >= 4 && args[len(args)-1] == "--wait" && (args[1] == "connect" || args[1] == "rotate" || args[1] == "probe") {
@@ -446,6 +477,9 @@ func (a app) run(args []string) (out result, err error) {
 				}
 				raw, _ := json.Marshal(parsed)
 				args = []string{"gateway", args[1], string(raw)}
+			}
+			if len(args) > 2 && (args[1] == "probe" || args[1] == "diagnose") && (strings.HasPrefix(args[2], "--") || strings.HasPrefix(args[2], "{")) {
+				return a.run(append([]string{"gateway_" + args[1]}, args[2:]...))
 			}
 			if len(args) == 3 && args[1] == "rotate" {
 				return a.run([]string{"gateway_rotate", args[2]})
@@ -513,13 +547,16 @@ func (a app) run(args []string) (out result, err error) {
 				}}, nil
 		}
 		spec, ok := commands[args[0]]
-		if !ok || adminTool(args[0]) && !a.adminVisible() {
+		if ok && adminTool(args[0]) && !a.adminVisible() {
+			return nil, problem("admin_required")
+		}
+		if !ok {
 			return nil, bad
 		}
 		return a.help(args[0], spec), nil
 	}
 	if len(args) == 0 || args[0] == "--help" {
-		return result{"commands": commandNames(a.adminVisible()), "site": a.site, "version": version, "help": "subqcl [--env prod|dev|pre] <command> --help", "default_site": productionSite, "local_mcp": a.mcpName(), "formats": []string{"json", "pretty", "table", "markdown"}}, nil
+		return result{"commands": commandNames(a.adminVisible()), "site": a.site, "version": version, "help": "subqcl [--env prod|dev|pre] <command> --help", "default_site": productionSite, "local_mcp": a.mcpName(), "formats": []string{"json", "pretty", "table", "markdown"}, "projection": "--fields FIELD,FIELD (top-level JSON keys)", "tasks": taskNames()}, nil
 	}
 	action := args[0]
 	if len(args) == 1 {
@@ -540,9 +577,6 @@ func (a app) run(args []string) (out result, err error) {
 				info["server"] = cap
 			}
 			return info, nil
-		case "uninstall":
-			cmd := "npm uninstall -g subqcl --ignore-scripts"
-			return result{"state": "manual", "npm_global_only": cmd, "native_releases": "https://github.com/chengYuanXiang11/subqcl/releases", "note": "No changes made. Revoke unwanted grants separately and remove only the matching Skill and MCP registration."}, nil
 		}
 	}
 	if action == "gateway_status" && (len(args) == 1 || len(args) == 2 && args[1] == "{}") {
@@ -595,6 +629,12 @@ func (a app) run(args []string) (out result, err error) {
 			return nil, bad
 		}
 	}
+	if input["target"] == "claude-code" && (strings.HasPrefix(action, "gateway_") || action == "key_configure") {
+		input["target"] = "claude"
+	}
+	if err := validateChoices(action, input); err != nil {
+		return nil, bad
+	}
 	if action == "gateway_check" && input["mode"] == nil {
 		return a.gatewayCheck(input, nil)
 	}
@@ -645,20 +685,15 @@ func (a app) run(args []string) (out result, err error) {
 	}
 	if s.Expires == 0 {
 		if action == "status" || action == "revoke" {
-			return result{"state": "not_authorized"}, nil
+			return result{"state": "not_authorized", "authenticated": false, "sensitive_access": false}, nil
 		}
 		if action != "login" || resume {
 			return nil, problem("login_required")
 		}
-		if e = a.request("code", "", url.Values{}, &s); e != nil {
+		s, e = a.startPairing()
+		if e != nil {
 			return nil, e
 		}
-		if s.URI != a.site+"/devices" || !token.MatchString(s.Device) || !codePattern.MatchString(s.Code) || s.TTL <= 0 || s.TTL > 600 || s.Interval < 1 || s.Interval > 60 || s.Access != "" || s.Refresh != "" {
-			return nil, protocol
-		}
-		now := time.Now().Unix()
-		s.Expires = now + s.TTL
-		s.Next = now + s.Interval + 1
 		if e = a.save(s); e != nil {
 			_ = a.revoke(s.Device)
 			return nil, e
@@ -707,9 +742,12 @@ func (a app) run(args []string) (out result, err error) {
 	}
 	if known && spec.extra {
 		data, err := a.execute(action, input, &s)
+		if err == problem("sensitive_access_required") {
+			return result{"manage": a.sensitiveURL(s.grantID()), "device": s.grantID()}, err
+		}
 		if err == problem("key_module_required") {
 			device, _, _ := strings.Cut(s.Access, ".")
-			return result{"state": "module_required", "module": "key_module", "device": device, "url": a.site + "/profile/devices#keys-" + device, "hint": "请本人在此设备开启 API 密钥管理。授权有效期内跨模型复用，无需重新登录。开启后继续原任务。"}, nil
+			return result{"state": "module_required", "module": "key_module", "device": device, "url": a.site + "/profile/devices#keys-" + device, "hint": "请本人在此设备开启敏感操作，旧版站点选择 API 密钥管理。授权后继续原任务。"}, nil
 		}
 		return data, err
 	}
@@ -744,7 +782,11 @@ func runCLI(switchLookup func() string) {
 		return
 	}
 	a.loginProgress = os.Stdout
+	args, fields, fieldErr := extractFields(args)
 	args, format, parseErr := outputArgs(args)
+	if fieldErr != nil || len(fields) > 0 && format != "json" {
+		parseErr = problem("invalid_arguments")
+	}
 	if parseErr != nil {
 		json.NewEncoder(os.Stderr).Encode(a.commandError("", parseErr))
 		os.Exit(1)
@@ -772,7 +814,13 @@ func runCLI(switchLookup func() string) {
 		if message := noticeText(out); message != "" {
 			fmt.Println("\n" + message)
 		}
+		if out["error"] != nil || out["poll_error"] != nil {
+			os.Exit(1)
+		}
 		return
 	}
-	json.NewEncoder(os.Stdout).Encode(out)
+	json.NewEncoder(os.Stdout).Encode(projectFields(out, fields))
+	if out["error"] != nil || out["poll_error"] != nil {
+		os.Exit(1)
+	}
 }

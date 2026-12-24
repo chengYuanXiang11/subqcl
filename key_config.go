@@ -123,10 +123,14 @@ func (a app) useKey(op string, in result, s *session) (result, error) {
 			if e != nil {
 				out["test_state"] = "unconfirmed"
 				switch e {
-				case problem("pricing_unavailable"), problem("probe_budget_exceeded"), problem("key_module_required"), problem("configuration_changed"):
+				case problem("pricing_unavailable"), problem("probe_budget_exceeded"), problem("key_module_required"), problem("sensitive_access_required"), problem("configuration_changed"):
 					out["test_state"] = "skipped"
 				}
-				out["test"] = a.commandError("gateway_probe", e)
+				detail := a.commandError("gateway_probe", e)
+				if e == problem("sensitive_access_required") {
+					detail["manage"] = a.sensitiveURL(s.grantID())
+				}
+				out["test"] = detail
 			} else {
 				out["test_state"] = verified["state"]
 				out["test"] = verified

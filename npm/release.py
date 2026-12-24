@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import time
 from urllib.error import HTTPError, URLError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 from zipfile import ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -165,6 +165,38 @@ def publish(packages):
         print("Verified", name, VERSION)
 
 
+def sync_mirror(packages):
+    """Only published packages, never npm credentials. Do not retry a PUT."""
+    registry = "https://registry.npmmirror.com/"
+    pending = set(PACKAGES)
+    for name in PACKAGES:
+        try:
+            request = Request(f"{registry}-/package/{name}/syncs", method="PUT",
+                              headers={"Content-Type": "application/json"}, data=b"{}")
+            with urlopen(request, timeout=6):
+                pass
+        except (OSError, URLError):
+            print("Mirror trigger unavailable:", name)
+    for delay in (0, 3, 8):
+        if not pending:
+            break
+        time.sleep(delay)
+        for name in sorted(pending):
+            try:
+                with urlopen(f"{registry}{name}/{VERSION}", timeout=5) as response:
+                    info = json.load(response)
+            except (OSError, URLError, ValueError):
+                continue
+            if info.get("name") != name or info.get("version") != VERSION:
+                continue
+            require(info.get("dist", {}).get("integrity") == packages[name][2],
+                    "Mirror integrity mismatch: " + name)
+            pending.remove(name)
+    if pending:
+        print("::warning::Mirror not yet verified. Use the official registry for", *sorted(pending))
+    return pending
+
+
 def smoke():
     # Never execute an install script or use a developer's local npm cache.
     with tempfile.TemporaryDirectory() as tmp:
@@ -211,6 +243,7 @@ def main():
         packages = runpy.run_path(str(ROOT / "npm/check-release.py"))["inspect_packages"]()
         publish(packages)
         smoke()
+        sync_mirror(packages)
 
 
 if __name__ == "__main__":
