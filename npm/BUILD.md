@@ -1,29 +1,23 @@
-# subqcl npm 本地打包
+# 单包构建与发布
 
-使用带有 Go 依赖缓存、Python 3.11+、Node.js 和 npm 的 macOS 或 Linux 构建机。在 subqcl 源码目录运行下列命令。原生制品已在 release 下时可以跳过第一步。
+使用 Node.js 22.13+ 和 npm，发布工作流用 Node 24。仓库根目录运行以下命令。
 
 ```sh
-./release.sh
-python3 -I -B npm/prepare-release.py
-python3 -I -B npm/check-release.py
+npm ci --prefix npm --ignore-scripts --no-audit --no-fund
+npm --prefix npm run verify
 ```
 
-准备脚本按 npm 版本号的正式版本部分选择原生发行目录，核对五份归档的 SHA-256，生成启动器用的二进制摘要，再离线打包。每个版本在 npm/dist 下各有五个原生包、一个入口包和一份含字节数及完整性值的 manifest.json。手动重新打包前应确认版本与校验值，避免覆盖打算保留的候选制品。
+TypeScript 在构建时编译，SDK 随脚本打包。构建包含本地 CLI、stdio MCP 和 Skill，运行时不下载平台程序。正式入口为 `bin/cli.cjs`。测试入口只在 test-dist 中，不能进入包。打包校验文件清单、脚本、压缩和解压大小，并将同一份 tgz、校验和、CLI 帮助与 Skill 写入站点归档。构建产物在 npm/dist/版本号 和 release/subqcl-site.zip。
 
-验证脚本只使用本机临时只读仓库和空白用户目录。它检查文件清单、权限、平台筛选、npm 全局安装、npx、MCP 握手及异常处理。跨平台参数只模拟 npm 选包，原生程序仅在执行测试的宿主机运行。两个脚本都不会发布。
+发布时同步 package.json、锁文件和指南中的版本号。由维护者核对主分支、候选产物和版本后创建同版本 vX.Y.Z 标签。现有 beta.yml 和 npm-beta 保持 npm Trusted Publishing 身份，只有新增正式标签可进入发布任务。只向 npm 发布 subqcl，经官方源校验、空缓存安装与镜像同步后上传 GitHub Release。写入结果不明时只读复核，禁止覆盖同版本。站点从核验过的归档同步。
+## 验收范围
 
-## 交付检查
+本地和 CI 共用 `npm --prefix npm run verify`。依次检查类型、单文件构建、真实进程回归、文档与 44+2 工具契约、打包校验、离线 npm 仓库升级和回滚。缺少关键用例、跳过、待办或失败会阻断。Node 22.13 和 Windows 注册表发现另有独立 CI 任务。联调时在业务仓运行 `make test-assistant`，它还会比对站点归档和本次构建，并实测站点锁定包。
 
-- package.json 中的五个 optionalDependencies 都必须锁定到与入口包完全相同的版本。不要使用浮动版本或在缺包时运行其他程序。
-- 主包从 skill/SKILL.md 直接复制技能文件。发布时核对 dist 中的 SHA-512 与注册表一致。主包中的 bin/native-integrity.json 固定各平台原生程序的 SHA-256。
-- 单独复制入口 tarball 无法完成离线安装。离线试用请使用原生独立包。
-- 后续若获授权公开发布，应先核对六个包名的归属、权限与可用性。五个平台包全部可用并核实摘要后再开放主包，最后使用空白缓存复测。
+`npm test` 检查类型、账号绑定、撤销、敏感授权、命令参数、锁与文件恢复。宿主矩阵在临时用户目录里写入配置，再通过 Node 启动本地 MCP 验证握手、发现和一次读取。该测试不会启动各厂商的桌面程序。
 
-## 公开仓库自动化
+`node --test npm/test/packed.mjs` 在本机回环地址提供一次性 npm 仓库，使用当前压缩包和测试专用的低版本构建。验证指定版本的升级、空缓存 npx 安装、重复安装、重连和离线回滚。外部 npm 账号、站点用户和真实计费模型均不参与。测试构建不得进入发布包。
 
-本仓库是 CLI、Skill 和两份安装指南的唯一源码。使用 Python 3.11+ 运行发布测试。
+在服务端仓库的 backend 目录将 `SUBQCL_SOURCE` 指向本仓库，运行 `go test ./internal/deviceauth ./internal/handler -count=1`。联调需要先安装本仓库 npm 目录中的开发依赖。远程 MCP 通过 OAuth 连接自己的账号，无法使用本机的个人和管理账号绑定。
 
-- 普通 main 推送、拉取请求和手动运行 beta.yml 只测试和打包。使用 `python3 -IB npm/release.py plan` 离线检查版本。
-- 仅在首次配置时，由维护者在 GitHub 创建 npm-beta 环境，设置限定正式版本标签（如 v0.11.0），保留 beta.yml 和 npm-beta 作为既有 OIDC 信任标识。在官方 npm 登录后执行 `python3 -IB npm/release.py bind`，由本人完成网页验证。六个包都应指向 chengYuanXiang11/subqcl 的 beta.yml 和 npm-beta 环境，允许直接发布。不要给工作流配置长期 npm Token。若中途停止，先使用官方源的 npm trust list 逐包核对，已绑定同一配置的跳过。发现冲突先停止，无冲突时在 bind 后加 --only 和剩余包名。
-- 确认对外发版后，推送已在 main 上且与 npm/package.json 完全一致的 vX.Y.Z 标签。只有此路径会使用 OIDC。先验证全部包，再依次发平台包、主包。已存在的同版包必须与注册表摘要、实际下载内容和 latest 标签一致。失败时先核查结果，在 Actions 中重跑失败任务以复用同一份构建产物。不要移动已发布标签。
-- 空缓存验收完成后生成正式发行版。subqcl-site.zip 内有网站所需的原生下载包、清单、安装指南与 Skill。业务站点单独按版本导入，工作流没有业务仓库的写权限。
+发布前核对 Node 版本和目标平台的配置文件权限。旧版本安装的同名服务由宿主确认后移除。本地状态不迁移，现有 Git 标签保持不变。站点切换到新版安装指令前，必须在实际使用的 npm 源上核实该版本可用。

@@ -1,4 +1,4 @@
-# TOK assistant 0.12.2
+# TOK assistant 0.13.0
 
 Use only https://tok.my and reuse the same account. Stop on a site mismatch. For existing remote OAuth or no terminal, use /mcp on this site. The user approves access. Check connection_status and suggest reconnecting in the same client if tools are missing.
 
@@ -7,12 +7,12 @@ Use only https://tok.my and reuse the same account. Stop on a site mismatch. For
 Replace CLIENT with the current host ID, such as workbuddy, codex or codex-desktop. Run once.
 
 ```sh
-npx -y --include=optional --ignore-scripts subqcl@0.12.2 setup --client CLIENT
+npx -y --ignore-scripts subqcl@0.13.0 setup --client CLIENT
 ```
 
-Load the Skill after installation. The installer repairs missing official references and preserves custom files and other services. For installation alone replace setup with install and stop. No global installation is needed. Without Node, use this site's /downloads/subqcl/manifest.json and verify the native archive with SHA-256. Keep any newer release.
+Load the Skill after installation. The installer repairs missing official references and preserves custom files and other services. For installation alone replace setup with install and stop. No global installation is needed. Use Node.js 22.13 or newer with npm, or connect to the site's remote MCP.
 
-In examples, subqcl means the returned executable or a verified local binary. Use cli_argv as the command prefix, passing arguments separately and site flags only once. Check site and version with subqcl --help. For a native binary use subqcl setup --client CLIENT to connect or subqcl install --client CLIENT to install only.
+In examples, subqcl means the returned executable or a verified local binary. Use cli_argv as the command prefix, passing arguments separately and site flags only once. Check site and version with subqcl --help. For an installed copy use subqcl setup --client CLIENT or subqcl install --client CLIENT for repair. Verify the npm tarball against SHA-256 in /downloads/subqcl/manifest.json.
 
 ## Follow the result
 

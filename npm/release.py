@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
-import runpy
+import tarfile
 import subprocess
 import tempfile
 import time
@@ -17,13 +17,13 @@ from zipfile import ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "chengYuanXiang11/subqcl"
 REGISTRY = "https://registry.npmjs.org/"
-PACKAGES = ("subqcl-darwin-arm64", "subqcl-darwin-x64", "subqcl-linux-arm64",
-            "subqcl-linux-x64", "subqcl-win32-x64", "subqcl")
+PACKAGES = ("subqcl",)
 MAIN = json.loads((ROOT / "npm/package.json").read_text())
 VERSION = MAIN["version"]
 TAG = "v" + VERSION
 CORE = VERSION.split("-")[0]
-NATIVE = ROOT / "release" / CORE
+DIST = ROOT / "npm/dist" / VERSION
+TARBALL = DIST / f"subqcl-{VERSION}.tgz"
 SITE = ROOT / "release/subqcl-site.zip"
 
 
@@ -43,12 +43,13 @@ def release_order(version, *, previous=False):
 
 def preflight():
     release_order(VERSION)
-    require(MAIN["name"] == "subqcl" and MAIN["optionalDependencies"] ==
-            dict.fromkeys(PACKAGES[:-1], VERSION), "Unexpected packages")
+    require(MAIN["name"] == "subqcl" and MAIN["bin"] == {"subqcl": "bin/cli.cjs"}, "Unexpected package")
+    require(not any(MAIN.get(key) for key in ("os", "cpu", "optionalDependencies", "dependencies",
+                                               "peerDependencies", "bundledDependencies")), "Expected single package")
+    require(not set(MAIN["scripts"]).intersection({"preinstall","install","postinstall","prepare"}), "Lifecycle hook")
     require(MAIN["repository"]["url"] == "git+https://github.com/" + REPO + ".git", "Repository mismatch")
     require(MAIN["publishConfig"] == {"tag": "latest", "access": "public", "registry": REGISTRY},
             "Unexpected publish configuration")
-    require(f'const version = "{CORE}"' in (ROOT / "main.go").read_text(), "Native version mismatch")
     for file in ("INSTALL.md", "INSTALL.en.md", "README.md", "npm/README.md"):
         require("subqcl@" + VERSION in (ROOT / file).read_text(), "Version mismatch in " + file)
     if os.getenv("GITHUB_REF_TYPE") == "tag":
@@ -59,8 +60,19 @@ def site_bundle():
     files = {"docs/" + f: ROOT / f for f in ("INSTALL.md", "INSTALL.en.md")}
     for file in (ROOT / "skill").rglob("*.md"):
         files["skills/subqcl/" + file.relative_to(ROOT / "skill").as_posix()] = file
-    cli = subprocess.check_output(["go", "run", ".", "docs", "--json"], cwd=ROOT)
-    require(json.loads(cli)["version"] == CORE, "CLI reference version mismatch")
+    cli = subprocess.check_output(["node", "npm/bin/cli.cjs", "docs", "--json"], cwd=ROOT)
+    ref = json.loads(cli)
+    require(ref["version"] == CORE, "CLI reference version mismatch")
+    spec = json.loads((ROOT / "npm/src/spec.json").read_text())
+    personal = {k: v for k,v in spec.items() if not k.startswith("admin_")}
+    require(len(personal) == 44 and set(spec)-set(personal) == {"admin_catalog","admin_execute"}, "Unexpected tool surface")
+    require(set(ref["commands"]) == set(personal), "Mismatched CLI documentation")
+    for name, tool in personal.items():
+        schema = ref["commands"][name]["inputSchema"]
+        require(schema["properties"] == tool["properties"] and schema["required"] == tool["required"] and
+                schema["additionalProperties"] is False, "CLI schema drift in " + name)
+    require(ref["cli"]["exit_codes"] == dict(ok=0, general=1, validation=2, config=3, auth=4, api=5, network=6, install=8),
+            "CLI exit code contract changed")
     import io
     skill_zip = io.BytesIO()
     with ZipFile(skill_zip, "w") as kit:
@@ -69,15 +81,18 @@ def site_bundle():
                 kit.writestr(ZipInfo(name.removeprefix("skills/")), path.read_bytes())
         for doc in ("INSTALL.md", "INSTALL.en.md"):
             kit.writestr(ZipInfo(doc), (ROOT / doc).read_bytes())
-    manifest = json.loads((NATIVE / "manifest.json").read_text())
-    require(manifest["version"] == CORE and len(manifest["files"]) == 5, "Native manifest mismatch")
-    for row in manifest["files"]:
-        file = row["file"]
-        require(Path(file).name == file and hashlib.sha256((NATIVE / file).read_bytes()).hexdigest()
-                == row["sha256"], "Invalid native archive")
-        files["downloads/subqcl/" + file] = NATIVE / file
-    for file in ("manifest.json", "SHA256SUMS"):
-        files["downloads/subqcl/" + file] = NATIVE / file
+    SITE.parent.mkdir(exist_ok=True)
+    DIST.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["npm", "pack", "--ignore-scripts", "--silent", "--pack-destination", str(DIST)],
+                   cwd=ROOT / "npm", check=True)
+    check_package(check_source=True)
+    digest = hashlib.sha256(TARBALL.read_bytes()).hexdigest()
+    manifest = {"version": VERSION, "npm": "subqcl@" + VERSION, "node": MAIN["engines"]["node"],
+                "files": [{"file": TARBALL.name, "sha256": digest, "bytes": TARBALL.stat().st_size}]}
+    (DIST / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    (DIST / "SHA256SUMS").write_text(f"{digest}  {TARBALL.name}\n")
+    for file in ("manifest.json", "SHA256SUMS", TARBALL.name):
+        files["downloads/subqcl/" + file] = DIST / file
     with ZipFile(SITE, "w") as archive:
         archive.writestr(ZipInfo("version.txt"), VERSION)
         archive.writestr(ZipInfo("docs/cli.json"), cli)
@@ -85,6 +100,28 @@ def site_bundle():
         for key, path in sorted(files.items()):
             archive.writestr(ZipInfo(key), path.read_bytes())
     print(SITE.name, hashlib.sha256(SITE.read_bytes()).hexdigest())
+
+
+def check_package(*, check_source=False):
+    require(0 < TARBALL.stat().st_size <= 500_000, "Package exceeds download budget")
+    sources = {"package/skill/" + p.relative_to(ROOT / "skill").as_posix(): p
+               for p in (ROOT / "skill").rglob("*.md")}
+    sources.update({"package/README.md": ROOT / "npm/README.md", "package/bin/cli.cjs": ROOT / "npm/bin/cli.cjs"})
+    with tarfile.open(TARBALL, "r:gz") as archive:
+        members = archive.getmembers()
+        require(all(m.isfile() for m in members) and sum(m.size for m in members) <= 1_000_000, "Unsafe archive")
+        require(sorted(archive.getnames()) == sorted([*sources, "package/package.json"]), "Unexpected package contents")
+        require(json.load(archive.extractfile("package/package.json")) == MAIN, "Manifest mismatch")
+        for name, source in sources.items():
+            if check_source or name != "package/bin/cli.cjs":
+                require(archive.extractfile(name).read() == source.read_bytes(), "Stale " + name)
+    data = TARBALL.read_bytes()
+    if not check_source:
+        with ZipFile(SITE) as site:
+            require(site.read("downloads/subqcl/" + TARBALL.name) == data, "Published package differs from site")
+            require(site.read("version.txt").decode() == VERSION, "Site version mismatch")
+    digest = "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode()
+    return {"subqcl": (MAIN, TARBALL, digest)}
 
 
 def bind(names=PACKAGES):
@@ -152,7 +189,7 @@ def wait_for_publication(name, digest):
 
 
 def publish(packages):
-    # Check all six before the first write. A network or permission error never means absent.
+    # Check the registry before writing. A network or permission error never means absent.
     present = {name: verify(name, packages[name][2]) for name in PACKAGES}
     for name in PACKAGES:
         _, path, digest = packages[name]
@@ -203,14 +240,13 @@ def smoke():
         env = {"HOME": tmp, "PATH": os.environ["PATH"], "npm_config_registry": REGISTRY,
                "npm_config_cache": tmp + "/cache", "npm_config_ignore_scripts": "true",
                "npm_config_userconfig": os.devnull, "npm_config_audit": "false"}
-        subprocess.run(["npm", "install", "--global", "--prefix", tmp, "--include=optional",
-                        "subqcl@latest"], check=True, cwd=tmp, env=env, timeout=180)
-        exe = Path(tmp) / "bin/subqcl"
-        for args, expected in [([exe, "--version"], VERSION),
-                               (["npx", "--yes", "subqcl@latest", "--version"], VERSION)]:
-            got = subprocess.check_output(args, cwd=tmp, env=env, text=True, timeout=90)
-            require(got.strip() == expected, "Wrong installed version")
-        status = subprocess.check_output([exe, "status"], cwd=tmp, env=env, text=True, timeout=30)
+        prefix = ["npx", "--yes", "--ignore-scripts", "subqcl@" + VERSION]
+        def cli(*args):
+            return subprocess.check_output([*prefix, *args], cwd=tmp, env=env, text=True, timeout=90)
+        require(cli("--version").strip() == VERSION, "Wrong installed version")
+        require(json.loads(cli("install", "--client", "workbuddy"))["mcp"] == "handshake_and_read_verified",
+                "MCP discovery failed")
+        status = cli("status")
         require(json.loads(status)["state"] == "not_authorized", "Unexpected session")
 
 
@@ -240,7 +276,7 @@ def main():
                 "Requires a GitHub tag push and OIDC")
         require(release_event(json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())),
                 "Only a newly created version tag may publish")
-        packages = runpy.run_path(str(ROOT / "npm/check-release.py"))["inspect_packages"]()
+        packages = check_package()
         publish(packages)
         smoke()
         sync_mirror(packages)

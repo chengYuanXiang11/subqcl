@@ -1,41 +1,22 @@
 {
   "name": "subqcl",
-  "version": "0.12.2",
-  "description": "TOK CLI and local stdio MCP server with device authorization",
+  "version": "0.13.0",
+  "description": "TOK personal assistant CLI and local MCP server",
   "license": "UNLICENSED",
   "bin": {
-    "subqcl": "bin/subqcl.cjs"
+    "subqcl": "bin/cli.cjs"
   },
   "files": [
-    "bin/subqcl.cjs",
-    "bin/native-integrity.json",
-    "skill/SKILL.md",
-    "skill/clients/*.md",
-    "skill/references/*.md"
+    "bin/cli.cjs",
+    "skill/"
   ],
   "engines": {
-    "node": ">=18"
+    "node": ">=22.13.0"
   },
-  "os": [
-    "darwin",
-    "linux",
-    "win32"
-  ],
-  "cpu": [
-    "arm64",
-    "x64"
-  ],
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",
     "access": "public",
     "tag": "latest"
-  },
-  "optionalDependencies": {
-    "subqcl-darwin-arm64": "0.12.2",
-    "subqcl-darwin-x64": "0.12.2",
-    "subqcl-linux-arm64": "0.12.2",
-    "subqcl-linux-x64": "0.12.2",
-    "subqcl-win32-x64": "0.12.2"
   },
   "repository": {
     "type": "git",
@@ -44,6 +25,24 @@
   "homepage": "https://github.com/chengYuanXiang11/subqcl#readme",
   "tokHighlights": [
     "setup",
+    "account",
+    "admin",
     "fixes"
-  ]
+  ],
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc --noEmit",
+    "test": "node build.mjs --test && npm run check && node verify.mjs",
+    "verify": "npm test && python3 -IB release.py bundle && python3 -IB test_release.py && node verify.mjs packed",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@types/node": "22",
+    "esbuild": "0.27.3",
+    "prettier": "3.6.2",
+    "smol-toml": "1.6.1",
+    "typescript": "5.9.3",
+    "zod": "3.25.76"
+  }
 }

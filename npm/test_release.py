@@ -38,10 +38,9 @@ class ReleaseTests(unittest.TestCase):
         self.live.add(name)
 
     def test_partial_release_and_idempotency(self):
-        self.live.update(names[:2])
         release["publish"](self.pkgs)
         release["publish"](self.pkgs)
-        self.assertEqual(self.calls, list(names[2:]))
+        self.assertEqual(self.calls, list(names))
 
     def test_ambiguous_write_is_read_back_only(self):
         def timeout(name):
@@ -150,7 +149,7 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual([call.args[0][3] for call in run.call_args_list], list(names[-2:]))
             with self.assertRaises(ValueError):
                 release["bind"](["unrelated"])
-            self.assertEqual(run.call_count, 2)
+            self.assertEqual(run.call_count, len(names))
 
     def test_skill_lookup_order(self):
         with ZipFile(release["SITE"]) as archive:
@@ -169,7 +168,7 @@ class ReleaseTests(unittest.TestCase):
                 text = archive.read(guide).decode()
                 self.assertLess(len(text), 3000)
                 self.assertIn("/docs/tok", text)
-                self.assertIn("npx -y --include=optional --ignore-scripts subqcl@" + release["VERSION"] + " setup --client CLIENT", text)
+                self.assertIn("npx -y --ignore-scripts subqcl@" + release["VERSION"] + " setup --client CLIENT", text)
                 self.assertNotIn("npm install -g", text)
                 self.assertIn("fallback_argv", text)
             self.assertIn("不要在聊天中展示凭据", skill)
@@ -189,9 +188,8 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(archive.read("version.txt").decode(), version)
             expected = {"version.txt", "docs/cli.json", "downloads/subqcl/tok-agent.zip", "docs/INSTALL.md", "docs/INSTALL.en.md",
                         "downloads/subqcl/manifest.json", "downloads/subqcl/SHA256SUMS"}
-            for target in ("darwin-arm64", "darwin-amd64", "linux-arm64", "linux-amd64", "windows-amd64"):
-                ext = ".zip" if target.startswith("windows") else ".tar.gz"
-                expected.add("downloads/subqcl/subqcl-" + target + ext)
+            expected.add("downloads/subqcl/" + release["TARBALL"].name)
+            self.assertEqual(set(api["check_package"]()), {"subqcl"})
             for file in (release["ROOT"] / "skill").rglob("*.md"):
                 path = "skills/subqcl/" + str(file.relative_to(release["ROOT"] / "skill"))
                 expected.add(path)

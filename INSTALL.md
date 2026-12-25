@@ -1,4 +1,4 @@
-# TOK 助手 0.12.2
+# TOK 助手 0.13.0
 
 只在目标站点 https://tok.my 操作，复用同账号授权。站点不符即停。已有远程 OAuth 或无终端时直接用本站 /mcp，由本人确认后查 connection_status。工具未加载就提示在同一客户端重连。
 
@@ -7,12 +7,12 @@
 先把 CLIENT 换成当前宿主编号，例如 workbuddy、codex 或 codex-desktop，然后执行一次。
 
 ```sh
-npx -y --include=optional --ignore-scripts subqcl@0.12.2 setup --client CLIENT
+npx -y --ignore-scripts subqcl@0.13.0 setup --client CLIENT
 ```
 
-先完成安装，再加载新版 Skill。安装会一起补齐官方参考文件，保留自定义内容和其他服务。仅安装时将 setup 换成 install，完成后停止。无需全局安装。无 Node 时从本站 /downloads/subqcl/manifest.json 下载匹配平台的原生包，核对 SHA-256。已有更新版本时保留新版。
+先完成安装，再加载新版 Skill。安装会一起补齐官方参考文件，保留自定义内容和其他服务。仅安装时将 setup 换成 install，完成后停止。无需全局安装。需要 Node.js 22.13 或以上和 npm，缺少本地运行环境时可使用本站远程 MCP。
 
-下文的 subqcl 代表安装结果中的 executable 或已核验的本机程序。按 cli_argv 传递程序路径及站点参数，路径和参数逐项传递，环境参数只加一次。用 subqcl --help 核对版本和站点。原生程序用 subqcl setup --client CLIENT 连接，或 subqcl install --client CLIENT 仅安装。
+下文的 subqcl 代表安装结果中的 executable 或已核验的本机程序。按 cli_argv 传递程序路径及站点参数，路径和参数逐项传递，环境参数只加一次。用 subqcl --help 核对版本和站点。已安装时用 subqcl setup --client CLIENT 接入，修复时用 subqcl install --client CLIENT。本站 /downloads/subqcl/manifest.json 提供 npm 包的 SHA-256。
 
 ## 按返回结果继续
 

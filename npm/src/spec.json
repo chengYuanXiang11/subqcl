@@ -1,0 +1,913 @@
+{
+  "account_overview": {
+    "description": "连接后或查询账号概况时优先调用一次，返回本人账号 ID、显示名、角色、设备权限说明、授权期限、可用余额、今日消费与模型明细。无需再查 me、wallet、report。",
+    "mutating": false,
+    "properties": {},
+    "required": []
+  },
+  "available_models": {
+    "description": "按精确模型 ID 搜索。选择时主显密钥名称和每百万 Token 实付单价，保留渠道、分组与价格条件；只有重名时补编号。翻完所有页再判断是否唯一。",
+    "mutating": false,
+    "properties": {
+      "page": {
+        "description": "从 1 开始，尚有下一页时无法判断唯一候选。",
+        "type": "integer"
+      },
+      "search": {
+        "description": "比价时传完整模型 ID，按每页候选的密钥名称和适用价选择。",
+        "type": "string"
+      }
+    },
+    "required": []
+  },
+  "balance": {
+    "description": "本人余额（美元）。",
+    "mutating": false,
+    "properties": {},
+    "required": []
+  },
+  "billing": {
+    "description": "全账号消费先用 kind=summary，明细用 entries，分组用 breakdown。明确时区和 RFC3339 起止时间，默认近30日。汇总已回答时不再查 report，保留覆盖警告。",
+    "mutating": false,
+    "properties": {
+      "billing_type": {
+        "type": "string",
+        "enum": [
+          "balance",
+          "subscription",
+          "cash",
+          "credit"
+        ]
+      },
+      "cursor": {
+        "type": "string"
+      },
+      "end": {
+        "type": "string"
+      },
+      "group_by": {
+        "description": "分模型统计传 model，报告实际费用 actual_cost。",
+        "type": "string",
+        "enum": [
+          "model",
+          "group",
+          "day",
+          "model_group",
+          "day_model",
+          "day_group",
+          "day_model_group"
+        ]
+      },
+      "group_id": {
+        "description": "账户可见的分组 ID，不代表密钥或模型。",
+        "type": "integer"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "summary",
+          "entries",
+          "breakdown"
+        ]
+      },
+      "model": {
+        "description": "精确模型 ID，保留大小写。请勿传密钥名或显示名。",
+        "type": "string"
+      },
+      "page": {
+        "description": "从 1 开始，尚有下一页时无法判断唯一候选。",
+        "type": "integer"
+      },
+      "page_size": {
+        "type": "integer"
+      },
+      "start": {
+        "type": "string"
+      },
+      "timezone": {
+        "type": "string"
+      },
+      "ungrouped": {
+        "type": "boolean"
+      }
+    },
+    "required": []
+  },
+  "billing_export": {
+    "description": "导出本人账单。创建一次后只用 export_id 续查。仅本人登录同站下载。",
+    "mutating": true,
+    "properties": {
+      "billing_type": {
+        "type": "string",
+        "enum": [
+          "balance",
+          "subscription",
+          "cash",
+          "credit"
+        ]
+      },
+      "end": {
+        "type": "string"
+      },
+      "export_id": {
+        "type": "string"
+      },
+      "group_by": {
+        "description": "分模型统计传 model，报告实际费用 actual_cost。",
+        "type": "string",
+        "enum": [
+          "model",
+          "group",
+          "day",
+          "model_group",
+          "day_model",
+          "day_group",
+          "day_model_group"
+        ]
+      },
+      "group_id": {
+        "description": "账户可见的分组 ID，不代表密钥或模型。",
+        "type": "integer"
+      },
+      "model": {
+        "description": "精确模型 ID，保留大小写。请勿传密钥名或显示名。",
+        "type": "string"
+      },
+      "start": {
+        "type": "string"
+      },
+      "timezone": {
+        "type": "string"
+      },
+      "ungrouped": {
+        "type": "boolean"
+      }
+    },
+    "required": []
+  },
+  "capabilities": {
+    "description": "查询服务端版本和模块权限。宿主可调用工具以本次会话工具列表为准。",
+    "mutating": false,
+    "properties": {},
+    "required": []
+  },
+  "chat": {
+    "description": "通过本人指定密钥调用付费模型。只按用户指令执行，失败不要自动重试。直连实测专用 gateway_probe，不用 chat 替代。",
+    "mutating": true,
+    "properties": {
+      "key_id": {
+        "description": "从本人选中的确切密钥取得正整数 ID，禁止传密钥原文、分组 ID 或按名字猜测。",
+        "type": "integer"
+      },
+      "max_tokens": {
+        "type": "integer"
+      },
+      "model": {
+        "description": "精确模型 ID，保留大小写。请勿传密钥名或显示名。",
+        "type": "string"
+      },
+      "prompt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "key_id",
+      "model",
+      "prompt"
+    ]
+  },
+  "diagnose": {
+    "description": "按已配置的 key_id 和精确模型只读诊断。禁止凭密钥名、分组名或 Shell 变量换密钥；本机故障优先 gateway_diagnose。",
+    "mutating": false,
+    "properties": {
+      "key_id": {
+        "description": "从本人选中的确切密钥取得正整数 ID，禁止传密钥原文、分组 ID 或按名字猜测。",
+        "type": "integer"
+      },
+      "model": {
+        "description": "精确模型 ID，保留大小写。请勿传密钥名或显示名。",
+        "type": "string"
+      }
+    },
+    "required": [
+      "key_id"
+    ]
+  },
+  "export": {
+    "description": "仅在用户要求时导出本机脱敏明细 CSV。",
+    "mutating": true,
+    "properties": {
+      "end": {
+        "type": "string"
+      },
+      "endpoint": {
+        "type": "string"
+      },
+      "group_id": {
+        "description": "账户可见的分组 ID，不代表密钥或模型。",
+        "type": "integer"
+      },
+      "key_id": {
+        "description": "从本人选中的确切密钥取得正整数 ID，禁止传密钥原文、分组 ID 或按名字猜测。",
+        "type": "integer"
+      },
+      "model": {
+        "description": "精确模型 ID，保留大小写。请勿传密钥名或显示名。",
+        "type": "string"
+      },
+      "start": {
+        "type": "string"
+      }
+    },
+    "required": []
+  },
+  "gateway_check": {
+    "description": "不传 mode 列出接入方式。manual 仅需 target，返回手动配置指引。direct 和 ccswitch 需 key_id，按精确模型检查协议，均不写入。",
+    "mutating": false,
+    "properties": {
+      "key_id": {
+        "description": "从本人选中的确切密钥取得正整数 ID，禁止传密钥原文、分组 ID 或按名字猜测。",
+        "type": "integer"
+      },
+      "mode": {
+        "description": "只能从当前目标支持的 direct、ccswitch、manual 中选择。",
+        "type": "string",
+        "enum": [
+          "direct",
+          "ccswitch",
+          "manual"
+        ]
+      },
+      "model": {
+        "description": "精确模型 ID，保留大小写。请勿传密钥名或显示名。",
+        "type": "string"
+      },
+      "skip_probe": {
+        "type": "boolean"
+      },
+      "target": {
+        "description": "用户指定的目标客户端。不可用时先说明，不改用其他客户端。",
+        "type": "string",
+        "enum": [
+          "5ire",
+          "agy",
+          "aider",
+          "anythingllm",
+          "auto",
+          "chatbox",
+          "chatgpt",
+          "chatwise",
+          "cherry-studio",
+          "claude",
+          "claude-code",
+          "claude-desktop",
+          "claude-web",
+          "cline",
+          "codebuddy",
+          "codebuddy-cli",
+          "codex",
+          "codex-desktop",
+          "continue",
+          "copilot",
+          "cursor",
+          "dify",
+          "dsh",
+          "env",
+          "gemini",
+          "goose",
+          "grokbuild",
+          "hermes",
+          "jetbrains",
+          "kilo",
+          "kimi",
+          "lobechat",
+          "mcode",
+          "n8n",
+          "omp",
+          "open-webui",
+          "openclaw",
+          "opencode",
+          "pi",
+          "project",
+          "qoder",
+          "qoder-cli",
+          "qwen",
+          "roo",
+          "t3",
+          "trae",
+          "vscode",
+          "windsurf",
+          "workbuddy",
+          "zcode",
+          "zed"
+        ]
+      }
+    },
+    "required": [
+      "target"
+    ]
+  },
+  "gateway_diagnose": {
+    "description": "只读排查当前直连。多模型核对 gateway_status 后传对应条目的 backup_id。不得改用环境变量或其他 Key。",
+    "mutating": false,
+    "properties": {
+      "backup_id": {
+        "description": "从 gateway_status 选取相同站点、客户端和模型对应的恢复点 ID，换钥时使用原条目。",
+        "type": "string"
+      },
+      "target": {
+        "description": "用户指定的目标客户端。不可用时先说明，不改用其他客户端。",
+        "type": "string"
+      }
+    },
+    "required": [
+      "target"
+    ]
+  },
+  "gateway_probe": {
+    "description": "实测已配置的客户端条目，传 target 和对应 backup_id。会产生费用。先查看配置或换钥的 test_state，未确认结果时不可补测或换 Key。",
+    "mutating": true,
+    "properties": {
+      "backup_id": {
+        "description": "从 gateway_status 选取相同站点、客户端和模型对应的恢复点 ID，换钥时使用原条目。",
+        "type": "string"
+      },
+      "target": {
+        "description": "用户指定的目标客户端。不可用时先说明，不改用其他客户端。",
+        "type": "string"
+      }
+    },
+    "required": [
+      "target"
+    ]
+  },
+  "gateway_rotate": {
+    "description": "只替换已有配置的凭据。保留模型和其他条目。传原 backup_id 以及本人选定的新 key_id，默认变更后自动测试一次，可能收费。仅配置时传 skip_probe=true。",
+    "mutating": true,
+    "properties": {
+      "backup_id": {
+        "description": "从 gateway_status 选取相同站点、客户端和模型对应的恢复点 ID，换钥时使用原条目。",
+        "type": "string"
+      },
+      "key_id": {
+        "description": "从本人选中的确切密钥取得正整数 ID，禁止传密钥原文、分组 ID 或按名字猜测。",
+        "type": "integer"
+      },
+      "skip_probe": {
+        "type": "boolean"
+      },
+      "target": {
+        "description": "用户指定的目标客户端。不可用时先说明，不改用其他客户端。",
+        "type": "string"
+      }
+    },
+    "required": [
+      "target",
+      "backup_id",
+      "key_id"
+    ]
+  },
+  "gateway_status": {
+    "description": "查看本站本地配置和恢复点，不代表宿主已加载配置。",
+    "mutating": false,
+    "properties": {},
+    "required": []
+  },
+  "groups": {
+    "description": "列出本人可绑定分组。",
+    "mutating": false,
+    "properties": {},
+    "required": []
+  },
+  "key_configure": {
+    "description": "用于新增本地直连，先核对 gateway_check。target 可为 workbuddy、claude、codex、codex-desktop、opencode、project、env。现有模型换钥用 gateway_rotate。默认变更后自动测试一次，可能收费。仅配置时传 skip_probe=true。",
+    "mutating": true,
+    "properties": {
+      "key_id": {
+        "description": "从本人选中的确切密钥取得正整数 ID，禁止传密钥原文、分组 ID 或按名字猜测。",
+        "type": "integer"
+      },
+      "model": {
+        "description": "精确模型 ID，保留大小写。请勿传密钥名或显示名。",
+        "type": "string"
+      },
+      "skip_probe": {
+        "type": "boolean"
+      },
+      "target": {
+        "description": "用户指定的目标客户端。不可用时先说明，不改用其他客户端。",
+        "type": "string",
+        "enum": [
+          "workbuddy",
+          "claude",
+          "claude-code",
+          "codex",
+          "codex-desktop",
+          "opencode",
+          "project",
+          "env"
+        ]
+      }
+    },
+    "required": [
+      "key_id"
+    ]
+  },
+  "key_create": {
+    "description": "仅按明确要求创建本人密钥。quota 为美元上限。返回摘要，不返回明文。使用返回的 id 调用 key_configure，或到本站 /keys 点「使用密钥」。",
+    "mutating": true,
+    "properties": {
+      "group_id": {
+        "description": "账户可见的分组 ID，不代表密钥或模型。",
+        "type": "integer"
+      },
+      "name": {
+        "type": "string"
+      },
+      "quota": {
+        "description": "美元限额。",
+        "type": "number"
+      }
+    },
+    "required": [
+      "name",
+      "group_id"
+    ]
+  },
+  "key_delete": {
+    "description": "删除本人指定 ID 的密钥。",
+    "mutating": true,
+    "properties": {
+      "key_id": {
+        "description": "从本人选中的确切密钥取得正整数 ID，禁止传密钥原文、分组 ID 或按名字猜测。",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "key_id"
+    ]
+  },
+  "key_update": {
+    "description": "只修改账户密钥的名称、分组、状态、额度。本地配置换钥用 gateway_rotate。",
+    "mutating": true,
+    "properties": {
+      "group_id": {
+        "description": "账户可见的分组 ID，不代表密钥或模型。",
+        "type": "integer"
+      },
+      "key_id": {
+        "description": "从本人选中的确切密钥取得正整数 ID，禁止传密钥原文、分组 ID 或按名字猜测。",
+        "type": "integer"
+      },
+      "name": {
+        "type": "string"
+      },
+      "quota": {
+        "description": "美元限额。",
+        "type": "number"
+      },
+      "status": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "key_id"
+    ]
+  },
+  "keys": {
+    "description": "列出本人密钥摘要，仅支持可选 page，每页 50 条。已有密钥可在本站 /keys 点「使用密钥」查看配置。此工具不返回明文。配置请用 key_configure，不要为查看而新建。",
+    "mutating": false,
+    "properties": {
+      "page": {
+        "description": "从 1 开始，尚有下一页时无法判断唯一候选。",
+        "type": "integer"
+      }
+    },
+    "required": []
+  },
+  "login_resume": {
+    "description": "本人已确认且仅需核对连接时检查一次原申请。仍待确认就展示原链接并结束，不循环。只读请求直接用对应工具。",
+    "mutating": true,
+    "properties": {},
+    "required": []
+  },
+  "login_start": {
+    "description": "先在聊天中发出可点击的 verification_uri_complete、手动入口 verification_uri 和配对码 user_code、截止时间 expires_at。即使浏览器打不开，也请本人登录手动输入配对码并核对权限。展示后结束本轮，禁止轮询。下次只读查询自动检查原申请。",
+    "mutating": true,
+    "properties": {},
+    "required": []
+  },
+  "me": {
+    "description": "查询本人账号 ID、显示名和角色。仅按 role 判断管理员身份，设备授权范围不能证明账号角色。",
+    "mutating": false,
+    "properties": {},
+    "required": []
+  },
+  "model_capabilities": {
+    "description": "仅当需要核实指定 Key 和模型的协议或客户端兼容性时查询。价格推荐直接用 model_offers。",
+    "mutating": false,
+    "properties": {
+      "key_id": {
+        "description": "从本人选中的确切密钥取得正整数 ID，禁止传密钥原文、分组 ID 或按名字猜测。",
+        "type": "integer"
+      },
+      "model": {
+        "description": "精确模型 ID，保留大小写。请勿传密钥名或显示名。",
+        "type": "string"
+      }
+    },
+    "required": [
+      "key_id",
+      "model"
+    ]
+  },
+  "model_compare": {
+    "description": "无缓存文本比价直接传 input_tokens、output_tokens 和次数 runs，指定密钥传 key_id。按已排序的单次价、总费用与差额回答，无需先查价格或另写脚本重算。models 可选，多个完整 ID 用逗号分隔。",
+    "mutating": false,
+    "properties": {
+      "input_tokens": {
+        "description": "每次请求的输入 Token 数，正整数。",
+        "type": "integer"
+      },
+      "key_id": {
+        "description": "从本人选中的确切密钥取得正整数 ID，禁止传密钥原文、分组 ID 或按名字猜测。",
+        "type": "integer"
+      },
+      "models": {
+        "description": "按完整模型 ID 筛选，多个用英文逗号分隔。",
+        "type": "string"
+      },
+      "output_tokens": {
+        "description": "每次请求的预估输出 Token 数，正整数。",
+        "type": "integer"
+      },
+      "page": {
+        "description": "从 1 开始，尚有下一页时无法判断唯一候选。",
+        "type": "integer"
+      },
+      "runs": {
+        "description": "相同请求次数，默认 1。",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "input_tokens",
+      "output_tokens"
+    ]
+  },
+  "model_offers": {
+    "description": "查模型与折扣用 all=true，报价已含分组和可见密钥映射，无需另查 keys。指定密钥传 key_id。可见不保证实测可用。仅 next_action=next_page 时继续，partial 不代表有下页。禁止推算平台成本和利润。",
+    "mutating": false,
+    "properties": {
+      "all": {
+        "description": "自动合并密钥页，单次最多核对 200 把，按 next_action 决定是否继续。",
+        "type": "boolean"
+      },
+      "compact": {
+        "description": "同价同分组及相同密钥范围合并，all=true 时自动开启。",
+        "type": "boolean"
+      },
+      "key_id": {
+        "description": "从本人选中的确切密钥取得正整数 ID，禁止传密钥原文、分组 ID 或按名字猜测。",
+        "type": "integer"
+      },
+      "page": {
+        "description": "从 1 开始，尚有下一页时无法判断唯一候选。",
+        "type": "integer"
+      },
+      "search": {
+        "description": "比价时传完整模型 ID，按每页候选的密钥名称和适用价选择。",
+        "type": "string"
+      }
+    },
+    "required": []
+  },
+  "model_probe": {
+    "description": "模型回归，不能代替已有接入实测 gateway_probe。先无 confirm 预览，列出模型、密钥编号、次数、估价和跳过项。仅本人确认此清单后传 confirm=plan_id，可能收费。勿重放。",
+    "mutating": true,
+    "properties": {
+      "confirm": {
+        "description": "仅本人确认所示计划和费用后填写 plan_id，单独传入，不搭配筛选参数。",
+        "type": "string"
+      },
+      "key_id": {
+        "description": "从本人选中的确切密钥取得正整数 ID，禁止传密钥原文、分组 ID 或按名字猜测。",
+        "type": "integer"
+      },
+      "models": {
+        "description": "按完整模型 ID 筛选，多个用英文逗号分隔。",
+        "type": "string"
+      }
+    },
+    "required": []
+  },
+  "models": {
+    "description": "先用 keys 获取密钥 id，再传正整数 key_id 查询模型列表。不能传 id 或 group_id。列出模型不代表已实测调用。",
+    "mutating": false,
+    "properties": {
+      "key_id": {
+        "description": "从本人选中的确切密钥取得正整数 ID，禁止传密钥原文、分组 ID 或按名字猜测。",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "key_id"
+    ]
+  },
+  "pricing": {
+    "description": "按模型名称搜索本人模型广场价格、协议元数据、分组及个人倍率。",
+    "mutating": false,
+    "properties": {
+      "search": {
+        "description": "比价时传完整模型 ID，按每页候选的密钥名称和适用价选择。",
+        "type": "string"
+      }
+    },
+    "required": [
+      "search"
+    ]
+  },
+  "quotas": {
+    "description": "本人并发、每分钟请求与 Token 限制和平台消费额度。指定 group_id 可核对分组。0 表示账户层未限制，不是全站容量。",
+    "mutating": false,
+    "properties": {
+      "group_id": {
+        "description": "账户可见的分组 ID，不代表密钥或模型。",
+        "type": "integer"
+      }
+    },
+    "required": []
+  },
+  "recharges": {
+    "description": "分页查询个人支付订单，按状态、订单类型筛选。付款与入账分开。",
+    "mutating": false,
+    "properties": {
+      "page": {
+        "description": "从 1 开始，尚有下一页时无法判断唯一候选。",
+        "type": "integer"
+      },
+      "status": {
+        "type": "string"
+      },
+      "type": {
+        "type": "string"
+      }
+    },
+    "required": []
+  },
+  "records": {
+    "description": "查询本人脱敏用量明细，每页 100 条。时间用 RFC3339，默认上海时间今天。",
+    "mutating": false,
+    "properties": {
+      "end": {
+        "type": "string"
+      },
+      "endpoint": {
+        "type": "string"
+      },
+      "group_id": {
+        "description": "账户可见的分组 ID，不代表密钥或模型。",
+        "type": "integer"
+      },
+      "key_id": {
+        "description": "从本人选中的确切密钥取得正整数 ID，禁止传密钥原文、分组 ID 或按名字猜测。",
+        "type": "integer"
+      },
+      "model": {
+        "description": "精确模型 ID，保留大小写。请勿传密钥名或显示名。",
+        "type": "string"
+      },
+      "page": {
+        "description": "从 1 开始，尚有下一页时无法判断唯一候选。",
+        "type": "integer"
+      },
+      "start": {
+        "type": "string"
+      }
+    },
+    "required": []
+  },
+  "redeem_history": {
+    "description": "本人兑换及调整历史，不返回兑换码。",
+    "mutating": false,
+    "properties": {
+      "page": {
+        "description": "从 1 开始，尚有下一页时无法判断唯一候选。",
+        "type": "integer"
+      },
+      "type": {
+        "type": "string"
+      }
+    },
+    "required": []
+  },
+  "report": {
+    "description": "按 model/key/endpoint/group/day 汇总费用，支持 baseline_start 和 baseline_end 对比。",
+    "mutating": false,
+    "properties": {
+      "baseline_end": {
+        "type": "string"
+      },
+      "baseline_start": {
+        "type": "string"
+      },
+      "end": {
+        "type": "string"
+      },
+      "endpoint": {
+        "type": "string"
+      },
+      "group_by": {
+        "description": "分模型统计传 model，报告实际费用 actual_cost。",
+        "type": "string"
+      },
+      "group_id": {
+        "description": "账户可见的分组 ID，不代表密钥或模型。",
+        "type": "integer"
+      },
+      "key_id": {
+        "description": "从本人选中的确切密钥取得正整数 ID，禁止传密钥原文、分组 ID 或按名字猜测。",
+        "type": "integer"
+      },
+      "model": {
+        "description": "精确模型 ID，保留大小写。请勿传密钥名或显示名。",
+        "type": "string"
+      },
+      "start": {
+        "type": "string"
+      }
+    },
+    "required": []
+  },
+  "revoke": {
+    "description": "按用户要求撤销本机授权。",
+    "mutating": true,
+    "properties": {},
+    "required": []
+  },
+  "status": {
+    "description": "查看本站的个人授权及有效期，待授权时只核验一次。",
+    "mutating": false,
+    "properties": {},
+    "required": []
+  },
+  "subscriptions": {
+    "description": "本人有效订阅和用量。include_plans=true 同时查在售套餐、订阅开关与购买入口。",
+    "mutating": false,
+    "properties": {
+      "include_plans": {
+        "type": "boolean"
+      }
+    },
+    "required": []
+  },
+  "transactions": {
+    "description": "分页查兑换及调账记录。和 redeem_history 同源，非全部消费，勿与订单重复相加。",
+    "mutating": false,
+    "properties": {
+      "page": {
+        "description": "从 1 开始，尚有下一页时无法判断唯一候选。",
+        "type": "integer"
+      },
+      "type": {
+        "type": "string"
+      }
+    },
+    "required": []
+  },
+  "update_notice": {
+    "description": "检查 npm 版本或记录稍后提醒。不会自动更新。",
+    "mutating": true,
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "current",
+          "check",
+          "later",
+          "skip"
+        ]
+      },
+      "version": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  "usage": {
+    "description": "今日总调用、Token 和实际费用。",
+    "mutating": false,
+    "properties": {},
+    "required": []
+  },
+  "wallet": {
+    "description": "查本人账号 ID、显示名、角色、现金、信用和可用额只调用一次。直接使用 as_of 和 available，已含可用信用，勿重复扣冻结或另查时间。余额与 Key 限额分开。",
+    "mutating": false,
+    "properties": {},
+    "required": []
+  },
+  "admin_catalog": {
+    "description": "按任务检索管理能力。coverage=true 返回可用原因、权限、参数和业务字段。优先 search 或 operation。",
+    "mutating": false,
+    "properties": {
+      "operation": {
+        "type": "string"
+      },
+      "search": {
+        "type": "string"
+      },
+      "page": {
+        "type": "integer"
+      },
+      "execution": {
+        "type": "string",
+        "enum": [
+          "device",
+          "web",
+          "unavailable"
+        ]
+      },
+      "coverage": {
+        "type": "boolean"
+      }
+    },
+    "required": []
+  },
+  "admin_execute": {
+    "description": "按设备目录执行管理操作。资金和批量变更先 preview=true。确认后原样传回 request_id、confirmation_id 和参数。params 为 path/query/body JSON 字符串。",
+    "mutating": true,
+    "properties": {
+      "operation": {
+        "type": "string"
+      },
+      "params": {
+        "type": "string"
+      },
+      "preview": {
+        "type": "boolean"
+      },
+      "request_id": {
+        "type": "string"
+      },
+      "confirmation_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "operation"
+    ]
+  },
+  "recharge_quote": {
+    "description": "充值方式、优惠、阶梯返现与本人首充资格首选。传 amount 试算美元实付和到账，不下单。",
+    "mutating": false,
+    "properties": {
+      "amount": {
+        "type": "number"
+      }
+    },
+    "required": []
+  },
+  "promotions": {
+    "description": "本人邀请码、邀请关系、返利比例及冻结和可转额度。充值优惠用 recharge_quote。",
+    "mutating": false,
+    "properties": {},
+    "required": []
+  },
+  "changes_list": {
+    "description": "查本人可见的公告、模型库和分组变更。价格、营销和渠道记录仅管理员通过 changes.list 查询。",
+    "mutating": false,
+    "properties": {
+      "period": {
+        "type": "string",
+        "enum": [
+          "today",
+          "yesterday",
+          "last_week"
+        ]
+      },
+      "start": {
+        "type": "string"
+      },
+      "end": {
+        "type": "string"
+      },
+      "timezone": {
+        "type": "string"
+      },
+      "category": {
+        "type": "string",
+        "enum": [
+          "announcement",
+          "group",
+          "model"
+        ]
+      },
+      "page": {
+        "type": "integer"
+      }
+    },
+    "required": []
+  }
+}

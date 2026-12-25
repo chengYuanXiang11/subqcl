@@ -29,36 +29,55 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             git merge-base --is-ancestor HEAD refs/remotes/origin/main
           fi
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-        with:
-          go-version-file: go.mod
-          cache: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
           package-manager-cache: false
       - name: Test and build once
         run: |
-          go mod download
-          go mod verify
-          go vet ./...
-          go test -race -count=1 ./...
-          ./release.sh
-          python3 -IB npm/prepare-release.py
-          python3 -IB npm/check-release.py
-          python3 -IB npm/release.py bundle
-          python3 -IB npm/test_release.py
+          npm ci --prefix npm --ignore-scripts --no-audit --no-fund
+          npm --prefix npm run verify
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-assets
           if-no-files-found: error
           path: |
-            npm/dist/
-            npm/bin/native-integrity.json
-            release/
+            npm/dist/*/*
+            release/subqcl-site.zip
+
+  node-minimum:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22.13.0'
+          package-manager-cache: false
+      - run: npm ci --prefix npm --ignore-scripts --no-audit --no-fund
+      - run: npm --prefix npm test
+
+  windows-protocol:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Windows protocol discovery
+        working-directory: npm
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node build.mjs
+          node verify.mjs windows
 
   npm:
-    needs: build
+    needs: [build, node-minimum, windows-protocol]
     if: github.repository == 'chengYuanXiang11/subqcl' && github.event_name == 'push' && github.event.created && !github.event.deleted && !github.event.forced && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -99,7 +118,7 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: release-assets
-      - name: Publish matching prerelease
+      - name: Publish matching release
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/publish-assets.sh

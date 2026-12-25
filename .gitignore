@@ -3,4 +3,9 @@
 
 /npm/*.tgz
 /npm/dist/
+/npm/node_modules/
+/npm/bin/cli.cjs
+/npm/skill/
+/npm/test-dist/
+__pycache__/
 /npm/.staging-*/

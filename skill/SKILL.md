@@ -5,27 +5,31 @@ description: TOK 用法、账号、管理、余额、账单、模型比价、接
 
 # TOK 个人助手
 
-个人查询不预读在线文档，复用同站同账号的授权。CLI 用安装结果的 cli_argv 作命令前缀，或用已核验的程序。远程用宿主 OAuth。错站即停。
+个人查询不预读在线文档，复用同站授权。CLI 用 cli_argv 前缀。远程用宿主 OAuth。错站即停。
 
-先完成安装再加载参考文件。配对按 next_action 和 hint 处理，发出授权信息就结束本轮，由本人确认。不要在聊天中展示凭据。
+安装后读参考。配对按 next_action 和 hint，发出链接后结束本轮。不要在聊天中展示凭据。
 
-## 按任务选命令
+## 任务
 
-沿用已核验的站点参数。已有结果足够就直接回答。参数不明先看 field、reason、allowed，再查具体命令 --help，仍有疑问才查同站公开文档。见[查询与授权](references/account.md)。
+先看 field、reason、allowed，再查命令 --help，仍有疑问才查同站公开文档。见[查询与授权](references/account.md)。
 
 | 任务 | 命令与判断 |
 |---|---|
 | 身份、概况 | me 或 account overview。展示 display_name 和账号 ID，角色只看 role，余额取 wallet.available |
-| 模型与价格 | models offers --all。仅 next_action=next_page 续查。列 Key、分组和适用价，不代选 |
-| 比价 | models compare --input-tokens N --output-tokens M --runs R，可加 --models ID1,ID2。倍率只算一次 |
-| 账单 | billing --kind summary，传 RFC3339 起止和时区，保留覆盖警告 |
+| 模型与价格 | models offers --all。仅 next_action=next_page 续查 |
+| 比价 | models compare --input-tokens N --output-tokens M --models ID1,ID2。倍率只算一次 |
+| 充值 | 优惠、方式和试算先用 recharge_quote，传 amount 试算，不下单 |
+| 返利 | promotions 查邀请码、冻结及可转额度 |
+| 套餐 | subscriptions 传 include_plans=true 区分在售和已开通 |
+| 上新 | changes_list 查可见记录，内部变更用 admin_execute 的 changes.list，说明覆盖 |
+| 账单 | billing --kind summary，传时间和时区，保留覆盖警告 |
 | 导出 | billing export 加筛选和 --wait。中断只用 billing export --export-id ID --wait，MCP 按 poll_after_seconds 续查 |
-| 接入后检测 | gateway_status 核对条目。只读用 gateway_diagnose。用户明确要求实测才用 gateway_probe，传 target 和 backup_id，可能收费 |
+| 接入后检测 | gateway_diagnose 只读。明确实测才用 gateway_probe，传 target 和 backup_id，可能收费 |
 | 批量回归 | models probe 先报 Key、模型、次数与估价，本人确认后才传 --confirm。未获有效正文不算成功 |
-| 管理 | 管理员先用 admin_catalog 查执行条件，按要求用 admin_execute。批量修改先预览 |
+| 管理 | 本机 admin_* 走 admin，个人走 personal。用 admin_catalog 和 admin_execute。资金和批量先预览 |
 | 换号 | accounts list 核对同站账号，按本人指定 ID 切换。新账号才用 switch-account --new |
 
-登录可查，敏感操作由本人勾选，仅 CLI 可用 preflight --task TASK 检查。MCP 用 capabilities 核对权限。只配置传 skip_probe=true。未要求不写入、不收费，不重复写入或补测。勿读取凭据、备份或环境变量。仅 meta.update.notify 为真时提醒，获准才升级。用法和规则查 https://tok.my/docs/tok，指定站点用本站同路径，不跨站。
+CLI 用 preflight --task TASK，MCP 用 capabilities。只配置传 skip_probe=true。本人同意后才写入、收费或升级，失败不重试。勿读取凭据。静态用法查 https://tok.my/docs/tok，指定站点不跨站。
 
 ## 参考
 

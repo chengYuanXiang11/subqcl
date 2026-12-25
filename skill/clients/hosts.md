@@ -4,6 +4,7 @@
 
 - Codex CLI / Desktop 分别使用 codex / codex-desktop。Claude Code 用 claude，Claude Desktop 用 claude-desktop，后者只注册本地 MCP，重启应用核对工具列表。
 - VS Code 默认用户配置用 vscode，在 MCP 服务器列表核对启用状态。GitHub Copilot 的模型设置与 VS Code MCP 分开处理。自定义配置、远程工作区或 JSONC 交给宿主管理。
+- GitHub Copilot CLI 用 copilot-cli，和 VS Code 的个人配置分开。
 - CodeBuddy CLI、Qoder CLI 用 codebuddy-cli、qoder-cli。它们的 IDE 版和 TRAE、Cline、Roo、Kilo、Continue、JetBrains、Zed、T3 使用各自宿主的 MCP 管理入口。不要写入其他插件的配置。Windsurf 经典版用 windsurf，只注册 MCP。
 - OpenClaw 默认个人配置用 openclaw，自定义配置或含引用时由宿主处理。Hermes、Pi、Kimi、Goose、Qwen、Aider、Antigravity 等先检查本版本支持的工具与模型协议。
 - Cherry Studio、Chatbox、ChatWise、5ire 等先核对 MCP 设置。网页、Dify、n8n、Open WebUI 等只在具备远程 MCP 与 OAuth 时使用本站 /mcp。

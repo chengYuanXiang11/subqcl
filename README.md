@@ -1,6 +1,6 @@
-# subqcl 0.12.2 · TOK
+# subqcl 0.13.0 · TOK
 
-面向个人账号的本地 CLI 与 stdio MCP。默认连接 https://tok.my 。需配套的 0.12.2 服务端。npm 需要 Node.js 18 或以上。原生包未签名，发行清单提供 SHA-256 供核对完整性。
+面向个人账号的本地 CLI 与 stdio MCP。默认连接 https://tok.my 。需配套的 0.13.0 服务端。本地使用 Node.js 22.13 或更高版本和 npm。一个包提供所有平台的 CLI、MCP 和 Skill。
 
 [安装与连接](./INSTALL.md) · [English](./INSTALL.en.md) · [设备管理](https://tok.my/ai-integration)
 
@@ -11,7 +11,7 @@ main 分支包含候选代码，发布进度请查看 [GitHub Releases](https://
 以 WorkBuddy 为例，把 workbuddy 换成当前宿主编号即可。
 
 ```sh
-npx -y --include=optional --ignore-scripts subqcl@0.12.2 setup --client workbuddy
+npx -y --ignore-scripts subqcl@0.13.0 setup --client workbuddy
 ```
 
 按 next_action 和 hint 完成授权。只安装时将 setup 换成 install。无需全局安装，已有全局版本保留。setup 会先安装 Skill、参考文件和独立的本地 MCP，再连接账号。先安装再加载 Skill。远程 MCP 使用独立 OAuth。
@@ -20,9 +20,15 @@ npx -y --include=optional --ignore-scripts subqcl@0.12.2 setup --client workbudd
 
 ## 站点与客户端
 
-不传参数固定连接 tok.my。内部联测在每条命令的子命令前加 `--env dev`（subaihubda.koudingvip.com）或 `--env pre`（tokenpre.koudingvip.com）。例如 `subqcl --env dev install --client codex-desktop`。不保存上次环境，出错不会换站重试。三站独立授权与恢复，旧开发站数据保留在开发环境。旧版 tok-local 指向开发站时，先在宿主核对并移除旧注册，不能直接复用为正式连接。
+不传参数固定连接 tok.my。内部联测在每条命令的子命令前加 `--env dev`（subaihubda.koudingvip.com）或 `--env pre`（tokenpre.koudingvip.com）。例如 `subqcl --env dev install --client codex-desktop`。不保存上次环境，出错不会换站重试。三站独立授权与恢复。旧版 tok-local 指向开发站时，先在宿主核对并移除旧注册，不能直接复用为正式连接。
 
 用 `subqcl install --help` 查看自动适配的客户端。Claude Desktop 和 Windsurf 仅写本地 MCP。VS Code 仅适配默认用户配置，特殊配置、受管宿主或不兼容的 JSON 请使用宿主管理入口。工具注册与切换模型分开处理。
+
+## 当前站点的业务查询
+
+`subqcl recharge quote` 获取充值规则，加 `--amount 100` 试算。邀请码与返利用 `subqcl promotions`。在售套餐与本人订阅用 `subqcl subscriptions --include-plans`。昨日可见公告用 `subqcl changes list --period yesterday`，管理员查内部变更用 `subqcl admin changes list --period last_week`。
+
+管理命令固定使用 admin 账号。示例为 `subqcl admin users create --email new@example.org --is-partner --preview` 和 `subqcl admin billing summary --id 42`。必须确认真实目标后再执行。
 
 ## 常用查询
 
@@ -36,21 +42,21 @@ subqcl ccswitch status
 subqcl ccswitch import --target claude --key-id 42 --model YOUR_MODEL_ID --dry-run
 ```
 
-42 为示例编号。密钥和分组分别选择。默认 JSON 兼容已有脚本，常用查询支持 pretty、table 和 markdown。比价只按当前无缓存文本报价估算。批量报价一次最多检查 200 把密钥。仅当 next_action 为 next_page 时，沿用原筛选条件并传 --page 和 next_page 的值。查询失败的密钥不会触发翻页。CC Switch 预览不改配置，导入需本人在页面确认，默认不启用。
+42 为示例编号。密钥和分组分别选择。默认输出 JSON，常用查询支持 pretty、table 和 markdown。比价只按当前无缓存文本报价估算。批量报价一次最多检查 200 把密钥。仅当 next_action 为 next_page 时，沿用原筛选条件并传 --page 和 next_page 的值。查询失败的密钥不会触发翻页。CC Switch 预览不改配置，导入需本人在页面确认，默认不启用。
 
 导出账单用 `subqcl billing export --billing-type balance --wait`，最多等待一分钟。默认立即返回任务编号。后续用 `subqcl billing export --export-id YOUR_EXPORT_ID` 查询同一任务。只在本人要求导出时创建。
 
 ## 权限与费用
 
-登录可查账号、用量、财务记录和密钥摘要。管理员可查脱敏列表与统计。本人可在登录时勾选「敏感操作」，也可稍后在设备管理开启。此授权包括密钥管理、账单导出和付费调用。管理员另可查详情、修改用户、调整余额，需通过后台安全验证。本地接入可以写入本人密钥，变更后的自动短测试可能收费，价格未知或估价超过 0.01 美元时跳过。关闭权限不会使已保存的密钥失效。
+登录可查账号、用量、财务记录和密钥摘要。管理员可查脱敏列表与统计。本人可在登录时勾选「敏感操作」，也可稍后在设备管理开启。有财务与用量权限即可导出本人账单。敏感操作包括密钥管理和付费调用。管理员另可查详情、修改用户、调整余额，需通过后台安全验证。本地接入可以写入本人密钥，变更后的自动短测试可能收费，价格未知或估价超过 0.01 美元时跳过。关闭权限不会使已保存的密钥失效。
 
 - `subqcl preflight --task test_connection` 检查已有配置的实测权限。`regression` 用于模型回归，必须预览并确认范围与费用。
-- `subqcl accounts list` 查看本站保存的授权。`switch-account --new` 保留当前有效授权并申请新配对。`switch-account --account-id ID` 复用已核验的授权。每次只切换当前站点，绝不迁移权限。撤销已保存的授权使用 `accounts revoke --account-id ID`，当前授权用 `revoke`。
+- `subqcl accounts list` 查看本站保存的授权。`switch-account --new` 保留当前有效授权并申请新配对。`switch-account --account-id ID` 复用已核验的授权。用 `accounts bind --slot personal|admin --account-id ID` 显式绑定。管理命令只用 admin，其他命令只用 personal。首个管理员可兼任尚未绑定的 personal，普通账号登录只接管 personal。撤销已保存的授权使用 `accounts revoke --account-id ID`，当前授权用 `revoke`。
 - JSON 输出可用 `--fields state,returned_count` 选择顶层字段。错误、授权与关键告警保留。时间戳旁的 `expires_at_local` 含本地时区偏移。
 
 ## 管理员
 
-登录后自动按服务端账号角色显示管理工具，查看目录不需要管理授权。管理员可在设备管理里为指定设备开启「敏感操作」，默认关闭，过期或撤销后停止。支持的操作复用授权，后台原有身份复核和二次验证仍有效。用 `subqcl admin --help` 查看当前命令，再按需搜索接口或查看单项参数。不要在对话中提交密码、令牌或密钥。创建普通用户要求本站已开启邮箱重置密码，新用户自行设置初始密码。创建、启停和增加余额使用同一个设备授权入口，写入回执可在 24 小时内按原请求编号查询。
+登录后自动按服务端账号角色显示管理工具，查看目录不需要管理授权。管理员可在设备管理里为指定设备开启「敏感操作」，有效期最长 7 天且不超过登录期。用 `subqcl admin catalog --coverage` 核对本站实际可执行范围。支持的操作复用授权，后台原有身份复核和二次验证仍有效。用 `subqcl admin --help` 查看当前命令，再按需搜索接口或查看单项参数。不要在对话中提交密码、令牌或密钥。创建普通用户或合作伙伴后可立即管理，由管理员在用户管理页面签发一次性设密链接。资金、批量和高影响操作先预览，确认后带原 request_id 和 confirmation_id 执行。创建、启停和增加余额使用同一个设备授权入口，写入回执可在 24 小时内按原请求编号查询。
 
 ## 查询与文档
 
@@ -75,23 +81,27 @@ subqcl ccswitch import --target claude --key-id 42 --model YOUR_MODEL_ID --dry-r
 - [Cursor](./skill/clients/cursor.md)
 - [Gemini CLI](./skill/clients/gemini.md)
 
-## 维护
+## 命令返回约定
 
-## 更新提醒
+CLI 成功结果写 stdout。错误 JSON 写 stderr，退出码非零。账单轮询出错会保留 export_id 和 poll_error，继续查询原任务，避免重复创建。
+`status` 同时报告 bindings 和 slots。只剩管理账号时，无参数 revoke 撤销该账号，个人请求仍要求绑定 personal。若要明确指定账号，请用 `accounts revoke --account-id ID`。
+`gateway check --target claude-code --mode manual` 给出手动设置指引，无需登录。direct 和 ccswitch 需指定 key_id。项目配置只操作 Git 已忽略的 .env.local，诊断验证文件，不发起模型调用。
 
-已授权的常规查询每天最多后台检查一次 npm latest。检查不携带 TOK 账号或密钥，不等待网络返回。CLI 和本地 MCP 按站点共享提醒记录。发现新版后在一次成功查询中返回 meta.update，若本次结果先返回则下次提示。没有新版或检查失败时保持静默。不会自动安装。
+## 版本和恢复
 
-- `subqcl update --check --client workbuddy` 主动检查版本和当前安装。
-- `subqcl update --later` 七天后再提醒，`subqcl update --skip` 跳过本版。
-- `subqcl update --client workbuddy` 经本人确认后更新已有的全局 npm 安装。独立程序按 next_argv 用 npx 同步指定客户端，保留授权。已是当前版本时也能修复该客户端的安装。客户端重连前，旧会话可能继续使用旧工具。
-- 远程 MCP 由站点维护。仅有远程 OAuth 时不会检查或安装本机程序。
+- `subqcl update --check --client workbuddy` 从当前 npm 源检查版本。只有本人确认后才运行 `subqcl update --client workbuddy --version X.Y.Z --confirm`，用检查结果中的确切版本替换 X.Y.Z。更新该宿主的本地 MCP 和受管 Skill，保留账号、其他服务与自定义文件。更新后重新连接并核对版本。
+- `subqcl uninstall --client workbuddy` 预览移除本站 MCP。确认后加 `--confirm`，需要删除未修改的受管 Skill 时再加 `--remove-skill`。授权和恢复点保留。
+- `subqcl backup list` 列出恢复点，`subqcl rollback --id ID` 按编号恢复。修改过的配置需先核对冲突。
+- 本版在 `~/.config/subqcl-js/<env>` 独立保存授权与恢复点，首次使用需重新授权。遇到同名旧服务，先核对并在宿主中移除旧注册。无需迁移旧客户端文件。
 
-用 `subqcl gateway status` 查看恢复点，用 `subqcl rollback --id <backup_id>` 离线回退。用 `subqcl uninstall --client workbuddy` 预览，核对后加 `--confirm` 只移除本站 MCP。共享 Skill 需显式加 `--remove-skill`，仅完整托管且未修改的目录会移入私有备份。保留授权、恢复点和其他客户端。多 Node 安装按返回的 cli_installations 逐项核对。如要同时移除当前 Node 的全局包，预览及确认时加 `--npm-global`。其他环境请分别核实，也可在对应 Node 环境使用 `npm uninstall -g subqcl --ignore-scripts`。原生包由 release.sh 构建，npm 流程见 npm/BUILD.md。
+支付配置、分组与渠道变更、执行退款仅限管理后台。助手可查配置及试算。已有用户授信调整走后台专用入口。以当前站点管理目录中的 limits 为准，超限后不要拆单重试。
 
-## 批量探测
+## 命令、设备与验收
 
-用 `subqcl models probe` 预览可见的文本模型。通过 `--key-id 123` 或 `--models ID1,ID2` 缩小范围。先核对密钥、模型、协议、次数、估价和跳过项。每次最多 64 个组合。非文本模型、协议不支持、缺少报价或单次预估超过 0.01 美元时跳过。
+`subqcl --help` 先列常用命令，`subqcl help billing` 按任务查找，`subqcl help all` 展开完整列表，`subqcl admin --help` 按管理账号展示快捷操作。成功结果写 stdout，错误 JSON 写 stderr。退出码 1 为一般故障，2 参数，3 配置，4 授权，5 业务或协议，6 网络或等待超时，8 安装或升级。网络错误提供 network_stage 和可识别的 network_code。轮询中断按 resume_command 续查。
 
-本人开启敏感操作并确认清单后，执行 `subqcl models probe --confirm PLAN_ID`。确认仅适用于当前设备和该计划，最长 30 分钟。每个组合最多发一次固定短请求，按实际用量结算。超时、空回复及中断都不能判定为通过，不要自动重试。
+`login --start` 默认返回手动链接。人工终端可用 `login --wait --open`，自动化可指定 `--no-open`。配对会报平台和 CLI 版本。只有新配对时显式传 `--share-device` 才尝试读取机器名及系统标识，发送短主机名和按站点、安装隔离的摘要。设备页只保留摘要前十位用于辨认。
 
-排障只使用 `subqcl gateway status` 和 `subqcl gateway diagnose`。不要展示配置文件、备份和环境变量。
+`recharge quote --amount 20 --open`、`subscriptions --include-plans --open`、`billing export --export-id ID --open` 和 `status --open` 支持一次性只读预览。链接在本机等待 15 秒，服务器凭证 60 秒内有效。无桌面时使用返回的站点链接。请勿在不可信的共享主机上使用 --open。预览不会登录网站、支付、下载文件或修改权限。
+
+`install --client workbuddy,opencode` 可按一份恢复点安装多个宿主。先检查全部目标，再验证本地 MCP。失败时恢复本次写入，保留用户自定义 Skill。支持主目录下的 CODEX_HOME、OPENCODE_CONFIG_DIR、XDG_CONFIG_HOME、GEMINI_CLI_HOME、COPILOT_HOME。受管客户端继续走宿主入口。
