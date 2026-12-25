@@ -73,6 +73,8 @@ export function stat(file: string) {
 export function ensureDir(dir: string) {
   const parent = path.dirname(dir)
   if (parent !== dir) ensureDir(parent)
+  // On Windows mkdir of an existing drive root can fail with EPERM.
+  if (stat(dir)?.isDirectory()) return
   try {
     fs.mkdirSync(dir, { mode: 0o700 })
   } catch (e: any) {
