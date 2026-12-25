@@ -1,4 +1,4 @@
-# TOK 助手 0.13.3
+# TOK 助手 0.13.4
 
 只在目标站点 https://tok.my 操作，复用同账号授权。站点不符即停。已有远程 OAuth 或无终端时直接用本站 /mcp，由本人确认后查 connection_status。工具未加载就提示在同一客户端重连。
 
@@ -7,7 +7,7 @@
 先把 CLIENT 换成当前宿主编号，例如 workbuddy、codex 或 codex-desktop，然后执行一次。
 
 ```sh
-npx -y --ignore-scripts subqcl@0.13.3 setup --client CLIENT
+npx -y --ignore-scripts subqcl@0.13.4 setup --client CLIENT
 ```
 
 先完成安装，再加载新版 Skill。安装会一起补齐官方参考文件，保留自定义内容和其他服务。仅安装时将 setup 换成 install，完成后停止。无需全局安装。需要 Node.js 22.13 或以上和 npm，缺少本地运行环境时可使用本站远程 MCP。
@@ -27,4 +27,4 @@ npx -y --ignore-scripts subqcl@0.13.3 setup --client CLIENT
 
 工具名、参数和回执仅供内部执行。默认用自然语言说明结果，不向用户复述命令、字段或内部编号。后续优先复用同站同账号 MCP 或 cli_argv。
 
-先确认站点。生产诊断用 node ~/.config/subqcl-js/prod/bin/subqcl.cjs doctor --json。开发站将目录 prod 换成 dev，在 doctor 前加 --env dev。禁止读取 .npmrc、凭据文件、历史任务或无关目录，不要无参试探写命令。
+先确认站点。本地入口按站点绑定。本站用 node ~/.config/subqcl-js/prod/bin/subqcl.cjs doctor --json。不要追加环境参数。无明确站点时用 site list 核对 selected，未选择就询问本人并停止。禁止遍历目录、读取凭据或试探登录。

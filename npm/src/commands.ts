@@ -15,6 +15,7 @@ export const hosts = [
   'skills sync',
 ]
 const operations: Record<string, string> = {
+  site: 'site list | site default prod|pre|dev|clear',
   login: 'login [--start | --resume | --wait] [--open | --no-open] [--share-device]',
   'accounts list': 'accounts list',
   'accounts bind': 'accounts bind --slot personal|admin --account-id ID',
@@ -114,6 +115,7 @@ export function catalog(admin: boolean) {
     ].sort(),
     global_options: [
       '--env prod|dev|pre',
+      '--region cn|global (production preference)',
       '--format json|pretty|table|markdown',
       '--fields NAME,...',
       '--help',

@@ -42,6 +42,7 @@ export function context(env: Environment) {
   const root = path.join(home, '.config', 'subqcl-js', env)
   return {
     env,
+    region: undefined as 'cn' | 'global' | undefined,
     home,
     root,
     site: sites[env],

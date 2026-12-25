@@ -28,7 +28,7 @@ group(
   exitCodes.api,
   'operation_unconfirmed operation_rejected internal_error target_not_found protocol_error response_too_large operation_failed model_unavailable usage_changed protocol_mismatch protocol_unverified empty_completion rate_limited confirmation_required device_limit_exceeded device_daily_limit_exceeded admin_web_required',
 )
-group(exitCodes.network, 'network_error poll_timeout')
+group(exitCodes.network, 'network_error poll_timeout production_unavailable')
 group(
   exitCodes.install,
   'invalid_release mcp_discovery_failed mcp_start_failed npm_unavailable npm_operation_failed setup_unavailable install_failed update_verification_failed',
@@ -46,7 +46,7 @@ export function exitCode(d: Data) {
 }
 
 // Never return free-form messages, raw causes, hostnames, requests or headers.
-export function networkFailure(e: unknown): never {
+export function networkFailure(e: unknown, hint?: string): never {
   if (e instanceof Failure) throw e
   const cause = object(e) && object(e.cause) ? e.cause : e
   const code = object(cause) ? cause.code : undefined
@@ -67,5 +67,6 @@ export function networkFailure(e: unknown): never {
             : undefined
     if (stage) Object.assign(diagnostic, { network_stage: stage, network_code: code })
   }
+  if (hint) diagnostic.hint = hint
   fail('network_error', diagnostic)
 }

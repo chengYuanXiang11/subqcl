@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { boundSite, requireSite, setDefault, siteList } from './sites'
 import path from 'node:path'
 import { exitCode } from './diagnostics'
 import { resolveCommand, catalog, commandIndex, hosts, cliHelp, hostSpec, switchesFor } from './commands'
@@ -11,7 +12,6 @@ import { Client, enrich } from './client'
 import { Data, asError, fail, issue, now, version, read } from './core'
 import {
   tools,
-  names,
   flags,
   help,
   localSpec,
@@ -25,35 +25,78 @@ import {
 import { clients } from './install'
 import { switchStatus, verifyGateway } from './gateway'
 import { list, rollback } from './files'
-import { update, updateNotice, recordPublished } from './update'
+import { update, offerUpdate } from './update'
 
-function attachNotice(app: Client, name: string, result: Data) {
-  if (!['status', 'account_overview', 'me', 'billing', 'usage', 'balance', 'subscriptions'].includes(name))
+async function attachNotice(app: Client, name: string, result: Data) {
+  if (
+    result.error ||
+    result.poll_error ||
+    result.state === 'authorization_pending' ||
+    [
+      'gateway_status',
+      'update_notice',
+      'update',
+      'login_start',
+      'login_resume',
+      'login',
+      'revoke',
+      'accounts_revoke',
+    ].includes(name)
+  )
     return
-  recordPublished(app.ctx, result.latest_cli_version)
-  const notice = updateNotice(app.ctx)
-  if (notice) result.meta = { ...result.meta, update: notice }
+  if (
+    !Object.hasOwn(tools, name) &&
+    !['admin', 'gateway_connect', 'gateway_verify', 'preflight'].includes(name)
+  )
+    return
+  const notice = await offerUpdate(app.ctx)
+  if (notice) {
+    result.meta = { ...result.meta, update: notice }
+    result.update_notice = `TOK 助手有新版本 ${notice.available}，当前为 ${notice.current}，是否现在更新？`
+  }
 }
 
 async function serve(app: Client) {
-  const server = new Server({ name: 'subqcl', version }, { capabilities: { tools: { listChanged: true } } })
+  const managed = !!boundSite(__filename)
+  const server = new Server(
+    { name: 'subqcl', version },
+    {
+      capabilities: { tools: { listChanged: true } },
+      ...(managed && {
+        instructions: `当前站点为 ${app.ctx.env}。仅本人明确选站才传 site_env。未指定且无默认站点就询问本人，不试探其他站点。收到 update_notice 时在答复末尾提示一次。`,
+      }),
+    },
+  )
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: visibleTools(app.accounts.adminVisible()).map((name) => {
       const t = tools[name]
       return {
         name,
         description: t.description,
-        inputSchema: schema(t),
+        inputSchema: managed
+          ? {
+              ...schema(t),
+              properties: {
+                ...t.properties,
+                site_env: { type: 'string', enum: [app.ctx.env] },
+              },
+            }
+          : schema(t),
         annotations: { readOnlyHint: !t.mutating },
       }
     }),
   }))
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
-    const { name, arguments: args } = req.params
+    const { name } = req.params
     try {
+      const input = { ...req.params.arguments }
+      if (managed) {
+        requireSite(app.ctx, input.site_env)
+        delete input.site_env
+      }
       const before = app.accounts.adminVisible()
-      const result = enrich(await app.execute(name, args ?? {}))
-      attachNotice(app, name, result)
+      const result = enrich(await app.execute(name, input))
+      await attachNotice(app, name, result)
       if (before !== app.accounts.adminVisible()) await server.sendToolListChanged().catch(() => {})
       return {
         ...(result.error || result.poll_error ? { isError: true } : {}),
@@ -154,6 +197,11 @@ async function run(app: Client, words: string[]): Promise<Data> {
             }
           : {},
     )
+  }
+  if (cmd === 'site') {
+    if (args.length === 1 && args[0] === 'list') return siteList(c)
+    if (args.length === 2 && args[0] === 'default') return setDefault(c, args[1])
+    issue('site', 'expected_list_or_default')
   }
   if (cmd === 'login') {
     const allowed = ['--start', '--wait', '--resume', '--open', '--no-open', '--share-device']
@@ -281,7 +329,8 @@ export async function launch(app: Client, args: string[]) {
     if (fields?.some((f) => !/^[A-Za-z0-9_]{1,64}$/.test(f))) issue('fields', 'invalid_choice')
     let result = enrich(await run(app, args))
     if (result.error || result.poll_error) return printFailure(result)
-    attachNotice(app, names[args.slice(0, 2).join(' ')] ?? args[0], result)
+    if (args.length && !args.includes('--help') && args[0] !== 'help')
+      await attachNotice(app, resolveCommand([...args]), result)
     if (fields && !result.connection && !result.error && result.state !== 'authorization_pending') {
       const keep = new Set([
         ...fields,
@@ -319,6 +368,7 @@ export async function launch(app: Client, args: string[]) {
         'changes',
         'plan_id',
         'poll_error',
+        'update_notice',
         'bindings',
       ])
       result = Object.fromEntries(Object.entries(result).filter(([k]) => keep.has(k)))

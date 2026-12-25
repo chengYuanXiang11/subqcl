@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { sites } from './core'
 import fs from 'node:fs'
 import { projectRoot, hash, read, atomic, stat, pretty, uid, fail, Context, locked, object } from './core'
 export interface Change {
@@ -24,10 +25,23 @@ export interface Snapshot {
 const backups = (c: Context) => path.join(c.root, 'backups')
 const fileID = (c: Context, id: string) => path.join(backups(c), id + '.json')
 const fingerprint = (body?: string) => (body === undefined ? undefined : hash(body))
+// Assistant install snapshots only contain host setup, shared by both production
+// origins. Keep all gateway credentials and model backups strictly origin-bound.
+function snapshotSite(c: Context, target: unknown) {
+  return c.env === 'prod' && typeof target === 'string' && target.startsWith('assistant-')
+    ? sites.prod
+    : c.site
+}
 export function loadBackup(c: Context, id: string): Snapshot {
   if (!/^[a-f0-9]{32}$/.test(id)) fail('snapshot_required')
   const s = JSON.parse(read(fileID(c, id), true) ?? 'null')
-  if (!object(s) || s.site !== c.site || s.id !== id || !Array.isArray(s.files) || !s.files.length)
+  if (
+    !object(s) ||
+    s.site !== snapshotSite(c, s.target) ||
+    s.id !== id ||
+    !Array.isArray(s.files) ||
+    !s.files.length
+  )
     fail('snapshot_required')
   return s as Snapshot
 }
@@ -58,7 +72,7 @@ export function changes(
     manifest = fileID(c, id)
   const s: Snapshot = {
     id,
-    site: c.site,
+    site: snapshotSite(c, meta.target),
     ...meta,
     state: 'prepared',
     created_at: Date.now(),
@@ -96,8 +110,7 @@ export function rollback(c: Context, id: string) {
   return configLock(c, async () => {
     const s = loadBackup(c, id)
     if (s.state === 'restored') fail('already_restored')
-    if (s.target === 'project' && s.file !== path.join(projectRoot(), '.env.local'))
-      fail('different_project')
+    if (s.target === 'project' && s.file !== path.join(projectRoot(), '.env.local')) fail('different_project')
     const manifest = fileID(c, id)
     const undo = s.files.map((f, i) => {
       if (!path.isAbsolute(f.file)) fail('unsafe_config')

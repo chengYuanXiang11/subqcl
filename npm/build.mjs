@@ -12,6 +12,7 @@ for (const name of readdirSync('../skill', { recursive: true }).sort()) {
 rmSync('skill', { force: true, recursive: true })
 cpSync('../skill', 'skill', { recursive: true })
 const main = {
+  absWorkingDir: process.cwd(),
   platform: 'node',
   format: 'cjs',
   target: 'node22',

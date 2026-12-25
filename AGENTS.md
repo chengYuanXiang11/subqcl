@@ -18,12 +18,12 @@
 4. **One-time secret delivery**: Generated initial passwords (`initial_password`) must be written once to a `0600` temp file (`password_file`) and deleted from the response payload. Never print plaintext secrets into stdout, MCP transcripts, previews, or receipts.
 5. **Uncertain write protection**: On `unknown`/`pending` write outcomes or transport errors, automatically check the original `request_id` receipt (`operation=status`) and stop. Never auto-retry writes with a new `request_id` or mutated parameters.
 6. **Safe local file delivery**: Billing ZIP downloads (`npm/src/delivery.ts`) must enforce `~/Downloads` target containment, non-overwrite (`wx`), `<= 32 MiB` size limit, exact `Content-Length` match, and ZIP header/EOCD verification. Support both alias and full route strings when matching admin billing operations.
-7. **Publish-safe update notices**: Only surface upgrade notices from verified published npm releases (`available.json` fed by server-reported `latest_cli_version` or `update --check`), honoring `later` (7 days) and `skip`.
+7. **Publish-safe update notices**: Only surface upgrade notices from verified published npm releases (`available.json` fed by the authenticated device response header `X-Subqcl-Latest` or `update --check`), offering a release at most once per site per 24 hours and honoring `later` (7 days) and `skip`.
 8. **Package hygiene**: Keep `npm/package.json` as a single dependency-free package (`"files": ["bin/cli.cjs", "skill/"]`) with no `preinstall`/`install`/`postinstall`/`prepare` lifecycle scripts.
 
 ## User-Facing Skill Rules (`skill/`)
 
-- Keep `SKILL.md` concise; keep the default diagnostic example on production (`prod`), noting `--env dev` only as an override.
+- Keep `SKILL.md` concise; inject host-specific launchers at install time. Use `site list` for ambiguous requests. Require user selection for dev, pre or multiple sites unless an explicit default exists. Never probe other sites or infer a default from a login.
 - Never instruct the assistant to read `.npmrc`, credential files, unrelated repos, or chat history.
 - Keep user-facing replies free of internal tool names, error codes, raw flags, or internal field names (e.g., never present `runtime_verified: false` as a setup failure).
 - Whenever you add or fix a behavioral rule in `skill/`, add a corresponding assertion in `npm/test_release.py`.

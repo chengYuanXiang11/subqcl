@@ -1,3 +1,5 @@
+import { Client as MCPClient } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { loopback } from './loopback.mjs'
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -315,7 +317,10 @@ test('0.13.2 safe delivery, publication, device receipts and cold start', async 
   assert.ok(fs.existsSync(path.join(root, 'private', 'credentials.json')))
   assert.doesNotMatch(fs.readFileSync(path.join(root, 'status.json'), 'utf8'), /token|user_code|display_name/)
   f.mode('version')
-  assert.equal((await f.cli(['status'])).meta.update.available, '99.0.1')
+  const status = await f.cli(['status'])
+  assert.equal(status.meta.update.available, '99.0.1')
+  assert.match(status.update_notice, /99.0.1.*是否现在更新/)
+  assert.equal((await f.cli(['status'])).update_notice, undefined)
   await f.cli(['update', '--skip', '99.0.1'])
   assert.equal((await f.cli(['status'])).meta?.update, undefined)
   f.mode('archive')
@@ -386,4 +391,71 @@ test('0.13.2 safe delivery, publication, device receipts and cold start', async 
   )
   assert.equal(traffic[0].body.request_id, traffic[1].body.request_id)
   assert.equal((await f.cli(['admin', 'receipt', '--request-id', reply.request_id])).state, 'unknown')
+})
+
+test('daily notices from business responses survive fields and respect concurrent, later and skip rules', async (t) => {
+  const f = await loopback(t)
+  await f.signIn(17)
+  await f.signIn(19)
+  const root = path.join(f.home, '.config', 'subqcl-js', 'dev')
+  const notified = path.join(root, 'notified.json')
+  const op = ['subscriptions', '--include-plans', '--fields', 'plans']
+  const admin = ['admin', 'dashboard']
+  f.mode('version')
+  const start = f.traffic.length
+  const first = await f.cli(op)
+  assert.match(first.update_notice, /99\.0\.1/)
+  assert.equal(f.traffic.length, start + 1)
+  assert.equal((await f.cli(admin)).update_notice, undefined)
+  const expire = () => fs.writeFileSync(notified, JSON.stringify({ version: '99.0.1', until: 1 }))
+  expire()
+  assert.match((await f.cli(admin)).update_notice, /99\.0\.1/)
+  expire()
+  const both = await Promise.all([f.cli(op), f.cli(['recharge', 'quote'])])
+  assert.equal(both.filter((x) => x.update_notice).length, 1)
+  await f.cli(['update', '--later', '99.0.1'])
+  expire()
+  assert.equal((await f.cli(op)).update_notice, undefined)
+  const pref = path.join(root, 'update-notice.json')
+  assert.ok(Math.abs(JSON.parse(fs.readFileSync(pref)).until - Date.now() / 1000 - 7 * 86400) < 10)
+  fs.writeFileSync(pref, JSON.stringify({ version: '99.0.1', until: 1 }))
+  assert.match((await f.cli(op)).update_notice, /99\.0\.1/)
+  await f.cli(['update', '--skip', '99.0.1'])
+  expire()
+  assert.equal((await f.cli(op)).update_notice, undefined)
+  f.mode('new-release')
+  const session = new MCPClient({ name: 'local-test', version: '1' })
+  try {
+    await session.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [path.resolve('test-dist/client.cjs'), '--env', 'dev', 'mcp'],
+        env: f.env,
+        cwd: f.home,
+      }),
+    )
+    const result = await session.callTool({ name: 'subscriptions', arguments: { include_plans: true } })
+    assert.match(JSON.parse(result.content[0].text).update_notice, /99\.0\.2/)
+  } finally {
+    await session.close()
+  }
+  assert.equal((await f.cli(op)).update_notice, undefined)
+})
+
+test('missing site API stops without login, retries or cross-site fallback', async (t) => {
+  const f = await loopback(t)
+  await f.signIn(17)
+  for (const mode of ['html', 'missing-api']) {
+    f.mode(mode)
+    const start = f.traffic.length
+    const r = await f.cli(['subscriptions', '--include-plans'], { error: true, exit: 5 })
+    assert.equal(r.retry, false)
+    assert.equal(r.next_action, 'stop')
+    assert.match(r.hint, /接口不可用/)
+    assert.doesNotMatch(JSON.stringify(r), /untrusted-response/)
+    assert.deepEqual(
+      f.traffic.slice(start).map((x) => x.op),
+      ['actions/subscriptions'],
+    )
+  }
 })

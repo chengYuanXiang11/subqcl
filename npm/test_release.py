@@ -185,14 +185,21 @@ class ReleaseTests(unittest.TestCase):
                 self.assertIn(item, main)
             self.assertNotIn("撤销当前授权用 revoke", account)
             self.assertNotIn("初始密码链接", account)
-            for text in ("models compare --input-tokens", "--models ID1,ID2", "poll_after_seconds"):
+            for text in ("models compare --input-tokens", "--models ID1,ID2", "poll_after_seconds", "billing export --export-id ID --wait"):
                 self.assertIn(text, main)
             self.assertIn("balance_visible=false", account)
-            for guide in (main, read("references/account"), archive.read("docs/INSTALL.md").decode()):
+            for text in ("site list", "site_env", "禁止遍历目录", "update_notice", "本人同意", "subscriptions --include-plans"):
+                self.assertIn(text, main)
+            for guide in (read("references/account"), archive.read("docs/INSTALL.md").decode()):
+                self.assertIn("site list", guide)
                 self.assertIn("node ~/.config/subqcl-js/prod/bin/subqcl.cjs doctor --json", guide)
                 self.assertNotIn("/dev/bin/subqcl.cjs --env dev doctor --json", guide)
-                example = next(line for line in guide.splitlines() if "bin/subqcl.cjs" in line)
-                self.assertLess(example.index("/prod/bin/subqcl.cjs"), example.index("--env dev"))
+            self.assertIn("tok-local-pre", account)
+            self.assertIn("--env pre", account)
+            self.assertIn("site default clear", account)
+            self.assertIn("两个入口均不可用", account)
+            self.assertIn("update --check", account)
+            self.assertNotIn("/prod/bin/",main)
             self.assertIn("下载目录", billing)
 
     def test_skill_lookup_order(self):

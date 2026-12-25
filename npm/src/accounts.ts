@@ -1,4 +1,6 @@
 import fs from 'node:fs'
+import { connectionHint, selectNewLogin, isProduction, pinnedOrigin } from './production'
+import { recordPublished } from './update'
 import path from 'node:path'
 import { networkFailure } from './diagnostics'
 import { deviceInfo } from './device'
@@ -56,8 +58,12 @@ const token = /^[0-9a-f]{32}\.[A-Za-z0-9_-]{43}$/
 const unbound = (slot: Slot) =>
   fail(slot === 'admin' ? 'admin_login_required' : 'login_required', {
     slot,
-    next_action: 'login',
-    hint: slot === 'admin' ? '请本人用 switch-account --new 授权本站管理员账号。' : '请本人授权当前站点。',
+    next_action: 'ask_authorization',
+    retry: false,
+    hint:
+      slot === 'admin'
+        ? '本站未绑定管理员。仅在本人要求时发起授权，不要换站。'
+        : '本站未授权。先询问本人是否连接，禁止自行登录或换站。',
   })
 export const route = (name: string): Slot => (name.startsWith('admin_') ? 'admin' : 'personal')
 export function http(ctx: Context): Transport {
@@ -84,16 +90,31 @@ export function http(ctx: Context): Transport {
         body: typeof input === 'string' ? input : JSON.stringify(input),
       })
     } catch (err) {
-      networkFailure(err)
+      networkFailure(err, ctx.env === 'prod' ? await connectionHint(ctx) : undefined)
     }
+    const type = res.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+    if (type === 'text/html' || (res.status === 404 && type !== 'application/json')) {
+      await res.body?.cancel()
+      fail('protocol_error', {
+        site: ctx.site,
+        http_status: res.status,
+        retry: false,
+        next_action: 'stop',
+        hint:
+          ctx.env === 'prod'
+            ? await connectionHint(ctx)
+            : '本站助手接口不可用。请核对站点或联系站点管理员，勿尝试登录、切站或重试。',
+      })
+    }
+    if (res.status === 200 && access) recordPublished(ctx, res.headers.get('x-subqcl-latest'))
     if (archive && res.status === 200) {
-      if (res.headers.get('content-type')?.split(';')[0] !== 'application/zip' || !res.body) {
+      if (type !== 'application/zip' || !res.body) {
         await res.body?.cancel()
         fail('protocol_error')
       }
       return { stream: res.body, length: Number(res.headers.get('content-length')) }
     }
-    if (!res.headers.get('content-type')?.startsWith('application/json') || !res.body) fail('protocol_error')
+    if (type !== 'application/json' || !res.body) fail('protocol_error')
     let data: unknown
     try {
       const buf: Buffer[] = []
@@ -274,8 +295,26 @@ export class Accounts {
     } catch {
       fail('invalid_store')
     }
-    if (!object(s) || s.site !== this.ctx.site || !object(s.accounts) || !object(s.bindings))
-      fail('invalid_store')
+    if (!object(s) || !object(s.accounts) || !object(s.bindings)) fail('invalid_store')
+    if (
+      this.ctx.env === 'prod' &&
+      isProduction(s.site) &&
+      !Object.keys(s.accounts).length &&
+      !s.pending &&
+      !s.unverified
+    )
+      s.site = this.ctx.site
+    if (s.site !== this.ctx.site) {
+      // Another process may have completed the first production pairing.
+      // Never derive a destination from an unverified string in the grant.
+      if (this.ctx.env !== 'prod' || !isProduction(s.site) || s.site !== pinnedOrigin(this.ctx))
+        fail('invalid_store')
+      fail('site_mismatch', {
+        retry: false,
+        next_action: 'reconnect',
+        hint: '本站连接入口已变化，请重新连接本地 MCP。',
+      })
+    }
     for (const [key, e] of Object.entries(s.accounts)) {
       if (
         !object(e) ||
@@ -483,6 +522,11 @@ export class Accounts {
       }
       if (!start)
         return { ...slotInfo(s), state: 'not_authorized', authenticated: false, sensitive_access: false }
+      if (this.ctx.env === 'prod' && !Object.keys(s.accounts).length && !s.pending && !s.unverified) {
+        await selectNewLogin(this.ctx)
+        s.site = this.ctx.site
+        save()
+      }
       const d = await this.form('code', deviceInfo(this.ctx, s.installation_id, !!waiter?.shareDevice))
       if (
         !token.test(d.device_code) ||

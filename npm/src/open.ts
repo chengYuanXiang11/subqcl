@@ -1,3 +1,4 @@
+import { isProduction } from './production'
 import { execFile } from 'node:child_process'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -38,7 +39,12 @@ export async function openPage(c: Context, cmd: string, r: Data, lease?: Lease, 
   const url = destination(c, cmd, r)
   if (!url || r.error || r.poll_error) return r
   r.browser = 'manual'
-  if (!process.stdin.isTTY || c.site !== sites[c.env] || process.env.SSH_CONNECTION || process.env.CI)
+  if (
+    !process.stdin.isTTY ||
+    (c.env === 'prod' ? !isProduction(c.site) : c.site !== sites[c.env]) ||
+    process.env.SSH_CONNECTION ||
+    process.env.CI
+  )
     return r
   if (lease && cmd !== 'login') {
     const intent: Data = { operation: cmd }

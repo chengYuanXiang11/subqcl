@@ -1,21 +1,10 @@
 import path from 'node:path'
+import { regionFile } from './production'
+import { defaultFile, installedSites, hostSkills } from './sites'
 import { spawnSync } from 'node:child_process'
 import { isDeepStrictEqual } from 'node:util'
 import { parse as parseToml, stringify as toml } from 'smol-toml'
-import {
-  atomic,
-  Context,
-  Data,
-  Failure,
-  fail,
-  hash,
-  issue,
-  object,
-  pretty,
-  read,
-  skills,
-  version,
-} from './core'
+import { atomic, Context, Data, Failure, fail, hash, issue, object, pretty, read, version } from './core'
 import { changes, Change, configLock, jsonConfig } from './files'
 
 function profiles(c: Context): Record<string, [string, string?]> {
@@ -94,6 +83,10 @@ function mcpEdit(c: Context, client: string, source: string | undefined, script:
     name = c.server
   const entry: Data =
     client === 'opencode' ? { type: 'local', command: [cmd, ...args], enabled: true } : { command: cmd, args }
+  // smol-toml parses tables with null prototypes. Match that representation
+  // for both new and previously managed entries without relaxing equality.
+  const tomlHost = client === 'codex' || client === 'codex-desktop'
+  if (tomlHost) Object.setPrototypeOf(entry, null)
   if (['claude', 'vscode', 'qoder-cli', 'codebuddy-cli'].includes(client)) entry.type = 'stdio'
   if (client === 'copilot-cli') Object.assign(entry, { type: 'local', env: {}, tools: ['*'] })
   const managed = (prev: Data) => {
@@ -107,7 +100,7 @@ function mcpEdit(c: Context, client: string, source: string | undefined, script:
       !/^subqcl-[a-f0-9]{24}\.cjs$/.test(path.basename(prevScript))
     )
       return false
-    const old = { ...entry },
+    const old = Object.assign(Object.create(Object.getPrototypeOf(entry)), entry),
       node = client === 'opencode' ? prev.command?.[0] : prev.command
     if (typeof node !== 'string' || !path.isAbsolute(node)) return false
     if (client === 'opencode') old.command = [node, prevScript, ...c.args, 'mcp']
@@ -117,7 +110,7 @@ function mcpEdit(c: Context, client: string, source: string | undefined, script:
     }
     return isDeepStrictEqual(old, prev)
   }
-  if (client === 'codex' || client === 'codex-desktop') {
+  if (tomlHost) {
     const raw = source ?? ''
     let doc: Data
     try {
@@ -135,7 +128,7 @@ function mcpEdit(c: Context, client: string, source: string | undefined, script:
       'm',
     )
     const next = previous ? raw.replace(pattern, () => (remove ? '' : block)) : raw.trimEnd() + '\n\n' + block
-    doc.mcp_servers ??= {}
+    doc.mcp_servers ??= Object.create(null)
     if (remove) delete doc.mcp_servers[name]
     else doc.mcp_servers[name] = entry
     if (!Object.keys(doc.mcp_servers).length) delete doc.mcp_servers
@@ -172,16 +165,20 @@ function verify(c: Context, script: string) {
       },
       { method: 'notifications/initialized' },
       { id: 2, method: 'tools/list', params: {} },
-      { id: 3, method: 'tools/call', params: { name: 'gateway_status', arguments: {} } },
+      { id: 3, method: 'tools/call', params: { name: 'gateway_status', arguments: { site_env: c.env } } },
     ]
       .map((m) => JSON.stringify({ ...m, jsonrpc: '2.0' }))
       .join('\n') + '\n'
-  const child = spawnSync(process.execPath, [script, ...c.args, 'mcp'], {
-    input,
-    encoding: 'utf8',
-    timeout: 15000,
-    maxBuffer: 4194304,
-  })
+  const child = spawnSync(
+    process.execPath,
+    [script, ...(c.region ? ['--region', c.region] : c.args), 'mcp'],
+    {
+      input,
+      encoding: 'utf8',
+      timeout: 15000,
+      maxBuffer: 4194304,
+    },
+  )
   if (child.status !== 0) fail('mcp_start_failed')
   try {
     const responses = child.stdout
@@ -229,6 +226,30 @@ export function install(c: Context, action: string, client: string, options: Dat
     const results: Data[] = []
     const body = local && !remove ? (read(__filename) ?? fail('setup_unavailable')) : ''
     const script = path.join(c.root, 'bin', 'subqcl-' + hash(body).slice(0, 24) + '.cjs')
+    const routes = installedSites(c)
+    if (local) {
+      for (const name of selected) {
+        const envs = new Set(routes.registry[name] ?? [])
+        if (remove) envs.delete(c.env)
+        else envs.add(c.env)
+        if (envs.size) routes.registry[name] = [...envs].sort()
+        else delete routes.registry[name]
+      }
+      const lastRemoval = remove && !Object.values(routes.registry).some((row) => row.includes(c.env))
+      if (c.env === 'prod' && (lastRemoval || (!remove && c.region))) {
+        const file = regionFile(c)
+        const before = read(file, true)
+        const after = lastRemoval ? undefined : c.region
+        if (before !== after) edits.set(file, { file, before, after })
+      }
+      if (lastRemoval) {
+        const file = defaultFile(c)
+        const before = read(file, true)
+        if (before && JSON.parse(before) === c.env) edits.set(file, { file, before, after: undefined })
+      }
+      const after = Object.keys(routes.registry).length ? pretty(routes.registry) : undefined
+      if (after !== routes.before) edits.set(routes.file, { file: routes.file, before: routes.before, after })
+    }
     for (const name of selected) {
       const { file, dir } = hostPaths(c, name)
       if (local && name.startsWith('codex') && (process.env.T3_ACP_MCP_NODE || process.env.T3_ACP_MCP_CALL))
@@ -248,7 +269,20 @@ export function install(c: Context, action: string, client: string, options: Dat
         if (before !== after) planned.push({ file, before, after })
       }
       if (!dir) out.skill = 'host_managed'
-      if (dir && !action.startsWith('mcp ') && (!remove || options.remove_skill)) {
+      const envs = [
+        ...new Set(
+          Object.entries(routes.registry)
+            .filter(([host]) => clients(c).includes(host) && profiles(c)[host][1] === profiles(c)[name][1])
+            .flatMap(([, envs]) => envs),
+        ),
+      ].sort()
+      const uninstallSkill = remove && options.remove_skill && !envs.length
+      if (
+        dir &&
+        !action.startsWith('mcp ') &&
+        (!remove || options.remove_skill || read(path.join(dir, '.subqcl-manifest.json'), true))
+      ) {
+        const skills = hostSkills(envs)
         const marker = path.join(dir, '.subqcl-manifest.json')
         const manifest = read(marker, true)
         const prior = jsonConfig(manifest)
@@ -259,16 +293,22 @@ export function install(c: Context, action: string, client: string, options: Dat
           const file = path.join(dir, rel),
             before = read(file)
           if (before !== undefined && before !== data && hash(before) !== prior[rel]) custom = true
-          if (remove ? before !== undefined : before !== data)
-            changeset.push({ file, before, after: remove ? undefined : data })
+          if (uninstallSkill ? before !== undefined : before !== data)
+            changeset.push({ file, before, after: uninstallSkill ? undefined : data })
         }
         if (custom) {
           out.skill = 'custom_preserved'
-          if (remove) fail('config_conflict')
+          if (uninstallSkill) fail('config_conflict')
         } else {
-          const after = remove ? undefined : pretty(desired)
+          const after = uninstallSkill ? undefined : pretty(desired)
           if (after !== manifest) changeset.push({ file: marker, before: manifest, after })
-          out.skill = changeset.length ? (remove ? 'remove' : check ? 'missing_or_old' : 'saved') : 'current'
+          out.skill = changeset.length
+            ? uninstallSkill
+              ? 'remove'
+              : check
+                ? 'missing_or_old'
+                : 'saved'
+            : 'current'
           planned.push(...changeset)
         }
       }

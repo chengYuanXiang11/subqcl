@@ -1,6 +1,6 @@
-# subqcl 0.13.3 · TOK
+# subqcl 0.13.4 · TOK
 
-面向个人账号的本地 CLI 与 stdio MCP。默认连接 https://tok.my 。需配套的 0.13.3 服务端。本地使用 Node.js 22.13 或更高版本和 npm。一个包提供所有平台的 CLI、MCP 和 Skill。
+面向个人账号的本地 CLI 与 stdio MCP。默认连接 https://tok.my 。需配套的 0.13.4 服务端。本地使用 Node.js 22.13 或更高版本和 npm。一个包提供所有平台的 CLI、MCP 和 Skill。
 
 [安装与连接](./INSTALL.md) · [English](./INSTALL.en.md) · [设备管理](https://tok.my/ai-integration)
 
@@ -11,7 +11,7 @@ main 分支包含候选代码，发布进度请查看 [GitHub Releases](https://
 以 WorkBuddy 为例，把 workbuddy 换成当前宿主编号即可。
 
 ```sh
-npx -y --ignore-scripts subqcl@0.13.3 setup --client workbuddy
+npx -y --ignore-scripts subqcl@0.13.4 setup --client workbuddy
 ```
 
 按 next_action 和 hint 完成授权。只安装时将 setup 换成 install。无需全局安装，已有全局版本保留。setup 会先安装 Skill、参考文件和独立的本地 MCP，再连接账号。先安装再加载 Skill。远程 MCP 使用独立 OAuth。
@@ -20,7 +20,9 @@ npx -y --ignore-scripts subqcl@0.13.3 setup --client workbuddy
 
 ## 站点与客户端
 
-不传参数固定连接 tok.my。内部联测在每条命令的子命令前加 `--env dev`（subaihubda.koudingvip.com）或 `--env pre`（tokenpre.koudingvip.com）。例如 `subqcl --env dev install --client codex-desktop`。不保存上次环境，出错不会换站重试。三站独立授权与恢复。旧版 tok-local 指向开发站时，先在宿主核对并移除旧注册，不能直接复用为正式连接。
+使用 `subqcl site list` 查看已安装站点和默认选择。生产 prod、预发 pre、开发 dev 的登录与提醒独立。未指定站点时，只有单独安装生产站或本人设定默认值才自动选站。明确选择时在子命令前加 `--env prod`、`--env pre` 或 `--env dev`。例如 `subqcl --env pre install --client workbuddy`。固定启动器绑定所在站点，冲突即停。用 `subqcl site default pre` 默认使用预发，`subqcl site default clear` 清除。
+
+生产站首次配对优先使用所在地区的入口。中国大陆优先 https://token.autocoder.site，海外优先 https://tok.my。仅安装时也会记住 `--region cn` 或 `--region global` 的偏好。首次配对时，可信边缘地区信息可调整选择。备用入口只做匿名探测，已配对的账号固定使用原域名。两个入口均不可用时，请检查网络及服务状态，使用 `subqcl --env prod update --check` 检查新版。不要切换到开发或预发站。
 
 用 `subqcl install --help` 查看自动适配的客户端。Claude Desktop 和 Windsurf 仅写本地 MCP。VS Code 仅适配默认用户配置，特殊配置、受管宿主或不兼容的 JSON 请使用宿主管理入口。工具注册与切换模型分开处理。
 

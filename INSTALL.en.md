@@ -1,4 +1,4 @@
-# TOK assistant 0.13.3
+# TOK assistant 0.13.4
 
 Use only https://tok.my and reuse the same account. Stop on a site mismatch. For existing remote OAuth or no terminal, use /mcp on this site. The user approves access. Check connection_status and suggest reconnecting in the same client if tools are missing.
 
@@ -7,7 +7,7 @@ Use only https://tok.my and reuse the same account. Stop on a site mismatch. For
 Replace CLIENT with the current host ID, such as workbuddy, codex or codex-desktop. Run once.
 
 ```sh
-npx -y --ignore-scripts subqcl@0.13.3 setup --client CLIENT
+npx -y --ignore-scripts subqcl@0.13.4 setup --client CLIENT
 ```
 
 Load the Skill after installation. The installer repairs missing official references and preserves custom files and other services. For installation alone replace setup with install and stop. No global installation is needed. Use Node.js 22.13 or newer with npm, or connect to the site's remote MCP.
@@ -28,3 +28,5 @@ Read wallet or permitted balance fields and actual_cost for daily usage with gro
 Keep commands, tool names and internal IDs out of user-facing replies. Reuse the same site and account via MCP or cli_argv.
 
 Use doctor --json for diagnostics. Do not open credential files, .npmrc or past sessions.
+
+Use node ~/.config/subqcl-js/prod/bin/subqcl.cjs doctor --json for diagnostics. Use site list before an ambiguous request. Ask if no site is selected. Only use site_env on local MCP for an explicit prod, pre or dev selection. Never search folders or switch sites on error.

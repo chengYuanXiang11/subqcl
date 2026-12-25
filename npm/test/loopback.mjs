@@ -63,6 +63,33 @@ export async function loopback(t) {
         res.writeHead(code, { 'content-type': 'application/json' })
         res.end(JSON.stringify(obj))
       }
+      const region = req.headers['x-fixture-region']
+      const site = region === 'cn' ? 'https://token.autocoder.site' : 'https://tok.my'
+      if (region) {
+        const discovery = req.url === '/.well-known/oauth-protected-resource/mcp'
+        Object.assign(traffic.at(-1), {
+          region,
+          discovery,
+          method: req.method,
+          authorized: !!req.headers.authorization,
+        })
+        if (discovery) {
+          if (mode === 'offline' || mode === 'down-' + region) return send({}, 503)
+          if (mode === 'wrong-origin')
+            return send({ resource: 'https://other.invalid/mcp', authorization_servers: [site] })
+          return send({
+            resource: site + '/mcp',
+            authorization_servers: [site],
+            subqcl_region: mode === 'mainland' ? 'cn' : mode === 'overseas' ? 'global' : undefined,
+          })
+        }
+        if (mode === 'offline' || mode === 'down-' + region) {
+          res.writeHead(404, { 'content-type': 'text/plain' })
+          return res.end('not available')
+        }
+      }
+      if (mode === 'version' || mode === 'new-release')
+        res.setHeader('X-Subqcl-Latest', mode === 'version' ? '99.0.1' : '99.0.2')
       if (mode === 'version' && op === 'status')
         return send({
           state: 'active',
@@ -70,7 +97,6 @@ export async function loopback(t) {
           id: token(17, 'a').split('.')[0],
           account_id: 17,
           expires_at: expires,
-          latest_cli_version: '99.0.1',
         })
       if (mode === 'guard' && op === 'actions/admin_execute')
         return send({ error: 'external_read_guard', retry_after_seconds: 566 }, 403)
@@ -101,7 +127,7 @@ export async function loopback(t) {
       }
       if (op === 'code')
         return send({
-          verification_uri: origin + '/devices',
+          verification_uri: (region ? site : origin) + '/devices',
           device_code: token(actor, 'c'),
           user_code: 'ABCD-ABCD-ABCD',
           expires_in: 120,
@@ -119,6 +145,12 @@ export async function loopback(t) {
       }
       if (op === 'revoke') return send({ state: 'revoked' })
       if (!who) return send({ error: 'invalid_grant' }, 401)
+      if (mode === 'html' || mode === 'missing-api') {
+        res.writeHead(mode === 'html' ? 200 : 404, {
+          'content-type': mode === 'html' ? 'text/html' : 'text/plain',
+        })
+        return res.end('untrusted-response')
+      }
       if (mode === 'redirect') {
         res.writeHead(302, { Location: origin + '/trap' })
         return res.end()

@@ -226,3 +226,92 @@ test('mid-install I/O failure restores an earlier host and removes the unreferen
     ['restored'],
   )
 })
+
+test('three isolated sites bind launchers, prompt before non-production and never silently switch', (t) => {
+  const { home, env } = isolation(t)
+  const root = path.join(home, '.config', 'subqcl-js')
+  const main = path.resolve('bin/cli.cjs')
+  const run = (args, code = 0, file = main) => {
+    const r = spawnSync(process.execPath, [file, ...args], {
+      env,
+      cwd: home,
+      encoding: 'utf8',
+      timeout: 15000,
+    })
+    assert.equal(r.status, code, r.stderr.slice(0, 180))
+    return JSON.parse(code ? r.stderr : r.stdout)
+  }
+  const launcher = (site) => path.join(root, site, 'bin', 'subqcl.cjs')
+  const install = (site) => run(['--env', site, 'install', '--client', 'workbuddy'])
+  const skill = () => fs.readFileSync(path.join(home, '.workbuddy', 'skills', 'subqcl', 'SKILL.md'), 'utf8')
+  const mcp = (site, input) => {
+    const req = [
+      {
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-03-26',
+          clientInfo: { name: 'fixture', version: '1' },
+          capabilities: {},
+        },
+      },
+      { method: 'notifications/initialized' },
+      { id: 2, method: 'tools/call', params: { name: 'gateway_status', arguments: input } },
+      { id: 3, method: 'tools/list', params: {} },
+    ]
+    const r = spawnSync(process.execPath, [launcher(site), 'mcp'], {
+      env,
+      cwd: home,
+      encoding: 'utf8',
+      timeout: 15000,
+      input: req.map((x) => JSON.stringify({ ...x, jsonrpc: '2.0' })).join('\n') + '\n',
+    })
+    assert.equal(r.status, 0, r.stderr)
+    const replies = r.stdout
+      .trim()
+      .split('\n')
+      .map((x) => JSON.parse(x))
+    const tools = replies.find((x) => x.id === 3).result.tools
+    assert.equal(tools.length, 44)
+    assert.ok(Buffer.byteLength(JSON.stringify(tools)) < 28000)
+    assert.deepEqual(tools[0].inputSchema.properties.site_env.enum, [site])
+    assert.match(replies.find((x) => x.id === 1).result.instructions, /site_env/)
+    return JSON.parse(replies.find((x) => x.id === 2).result.content[0].text)
+  }
+  install('dev')
+  assert.equal(run(['subscriptions', '--include-plans'], 2).error, 'site_selection_required')
+  assert.equal(run(['site', 'list']).selected, null)
+  assert.match(skill(), /tok-local-dev/)
+  assert.doesNotMatch(skill(), /tok-local-pre/)
+  assert.equal(mcp('dev', {}).error, 'site_selection_required')
+  assert.equal(mcp('dev', { site_env: 'pre' }).error, 'site_mismatch')
+  assert.equal(mcp('dev', { site_env: 'dev' }).site, api.sites.dev)
+  assert.equal(run(['subscriptions', '--include-plans'], 4, launcher('dev')).next_action, 'ask_authorization')
+  install('pre')
+  install('prod')
+  const servers = JSON.parse(fs.readFileSync(path.join(home, '.workbuddy', 'mcp.json'))).mcpServers
+  assert.deepEqual(Object.keys(servers).sort(), ['tok-local', 'tok-local-dev', 'tok-local-pre'])
+  for (const site of ['dev', 'pre', 'prod']) {
+    assert.equal(run(['doctor', '--json'], 0, launcher(site)).site, api.sites[site])
+    assert.ok(skill().includes('/' + site + '/bin/subqcl.cjs'))
+    assert.equal(
+      run(['--env', site === 'dev' ? 'pre' : 'dev', 'status'], 2, launcher(site)).error,
+      'site_mismatch',
+    )
+    assert.equal(run(['doctor', '--env', site], 2, launcher(site)).error, 'invalid_environment')
+  }
+  assert.equal(run(['status'], 2).next_action, 'choose_site')
+  assert.equal(run(['site', 'default', 'pre']).selected, 'pre')
+  assert.equal(run(['doctor', '--json']).site, api.sites.pre)
+  assert.equal(mcp('pre', {}).site, api.sites.pre)
+  assert.equal(mcp('prod', {}).error, 'site_selection_required')
+  assert.equal(run(['--env', 'prod', 'doctor', '--json']).site, api.sites.prod)
+  assert.equal(run(['site', 'default', 'clear']).selected, null)
+  assert.equal(run(['site', 'default', 'dev']).selected, 'dev')
+  for (const site of ['pre', 'dev'])
+    run(['--env', site, 'uninstall', '--client', 'workbuddy', '--confirm', '--remove-skill'])
+  assert.doesNotMatch(skill(), /tok-local-(dev|pre)/)
+  assert.equal(run(['site', 'list']).selected, 'prod')
+  assert.equal(run(['doctor', '--json']).site, api.sites.prod)
+  assert.equal(mcp('prod', {}).site, api.sites.prod)
+})

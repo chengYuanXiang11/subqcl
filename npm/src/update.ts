@@ -4,7 +4,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { Context, Data, fail, issue, version, read, atomic, now } from './core'
+import { Context, Data, fail, issue, version, read, atomic, now, locked } from './core'
 import { clients } from './install'
 
 const exec = promisify(execFile)
@@ -87,7 +87,12 @@ export function recordPublished(c: Context, latest: unknown) {
     const old = read(file, true)
     if (old) {
       const previous = JSON.parse(old)
-      if (previous.checked_at + 86400 > now() && compare(previous.version, latest) > 0) return
+      if (
+        previous.checked_at + 86400 > now() &&
+        (compare(previous.version, latest) > 0 ||
+          (previous.version === latest && previous.checked_at + 900 > now()))
+      )
+        return
     }
     atomic(file, JSON.stringify({ version: latest, checked_at: now() }), old)
   } catch {
@@ -101,6 +106,29 @@ export function updateNotice(c: Context) {
     const pref = JSON.parse(read(path.join(c.root, 'update-notice.json'), true) ?? 'null')
     if (pref?.version === last.version && (!pref.until || pref.until > now())) return
     return { current: version, available: last.version, notify: true, action: 'offer_update' }
+  } catch {
+    return
+  }
+}
+// Claim the notification once across CLI processes and long-lived MCP sessions.
+// Failures or contention here must never interrupt a business response.
+export async function offerUpdate(c: Context) {
+  if (!updateNotice(c)) return
+  try {
+    return await locked(
+      path.join(c.root, 'notices'),
+      async () => {
+        const notice = updateNotice(c)
+        if (!notice) return
+        const file = path.join(c.root, 'notified.json')
+        const before = read(file, true)
+        const last = JSON.parse(before ?? 'null')
+        if (last?.version === notice.available && last.until > now()) return
+        atomic(file, JSON.stringify({ version: notice.available, until: now() + 86400 }), before)
+        return notice
+      },
+      80,
+    )
   } catch {
     return
   }
@@ -140,6 +168,7 @@ export async function update(c: Context, args: Data, run: Npm = npm, apply: Npm 
     const info = JSON.parse(
       await runIsolated([
         'view',
+        '--prefer-online',
         'subqcl@' + requested,
         'name',
         'version',
@@ -169,7 +198,8 @@ export async function update(c: Context, args: Data, run: Npm = npm, apply: Npm 
       '-y',
       '--ignore-scripts',
       'subqcl@' + available,
-      ...c.args,
+      '--env',
+      c.env,
       'install',
       '--client',
       args.client ?? 'CLIENT',
@@ -206,7 +236,7 @@ export async function update(c: Context, args: Data, run: Npm = npm, apply: Npm 
       tmp,
       archive,
     ])
-    const installed = JSON.parse(await apply(tmp, [...c.args, 'install', '--client', args.client]))
+    const installed = JSON.parse(await apply(tmp, ['--env', c.env, 'install', '--client', args.client]))
     if (
       installed.version !== available ||
       installed.client !== args.client ||

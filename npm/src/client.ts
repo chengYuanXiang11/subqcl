@@ -116,6 +116,7 @@ export class Client {
     const result = await install(this.ctx, action, client, options)
     if (result.state === 'installed' && action === 'setup') {
       const connection = await this.accounts.login(true)
+      result.site = this.ctx.site
       result.connection = connection
       result.next_action = connection.next_action ?? 'account_overview'
       result.hint = connection.hint ?? '使用 account_overview 或按 fallback_argv 查询本站概况。'
@@ -131,7 +132,7 @@ export class Client {
       status = await (await this.accounts.lease(spec.slot, false)).call('status')
     } catch (e) {
       if (e instanceof Failure && ['login_required', 'admin_login_required'].includes(e.code))
-        return { ...out, state: e.code, next_action: 'login' }
+        return { ...out, state: e.code, next_action: 'ask_authorization', retry: false }
       throw e
     }
     const missing: string[] = []
