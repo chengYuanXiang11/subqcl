@@ -1,9 +1,12 @@
+import fs from 'node:fs'
 import path from 'node:path'
 import { networkFailure } from './diagnostics'
 import { deviceInfo } from './device'
 import {
   Context,
   Data,
+  issue,
+  ensureDir,
   Failure,
   atomic,
   fail,
@@ -22,6 +25,7 @@ export type Transport = (
   path: string,
   body?: Data | string,
   access?: string,
+  archive?: boolean,
 ) => Promise<Data>
 type Grant = { access_token: string; refresh_token: string; expires_at: number; access_expires_at: number }
 type Entry = Grant & { id: number; role: 'admin' | 'user'; display_name?: string }
@@ -57,8 +61,12 @@ const unbound = (slot: Slot) =>
   })
 export const route = (name: string): Slot => (name.startsWith('admin_') ? 'admin' : 'personal')
 export function http(ctx: Context): Transport {
-  return async (method, action, input, access) => {
-    const headers: Record<string, string> = { accept: 'application/json', 'X-Subqcl-Version': version }
+  return async (method, action, input, access, archive = false) => {
+    const headers: Record<string, string> = {
+      accept: archive ? 'application/zip' : 'application/json',
+      'X-Subqcl-Version': version,
+      'X-Subqcl-Delivery': 'private-file',
+    }
     if (access) headers.authorization = 'Bearer ' + access
     if (input !== undefined)
       headers['content-type'] =
@@ -78,8 +86,14 @@ export function http(ctx: Context): Transport {
     } catch (err) {
       networkFailure(err)
     }
-    if (!res.headers.get('content-type')?.startsWith('application/json') || !res.body)
-      fail('protocol_error')
+    if (archive && res.status === 200) {
+      if (res.headers.get('content-type')?.split(';')[0] !== 'application/zip' || !res.body) {
+        await res.body?.cancel()
+        fail('protocol_error')
+      }
+      return { stream: res.body, length: Number(res.headers.get('content-length')) }
+    }
+    if (!res.headers.get('content-type')?.startsWith('application/json') || !res.body) fail('protocol_error')
     let data: unknown
     try {
       const buf: Buffer[] = []
@@ -103,19 +117,24 @@ export function http(ctx: Context): Transport {
             ? 'rate_limited'
             : 'operation_failed'
       const detail: Data = { retry: false, http_status: res.status }
+      if (Number.isInteger(data.upstream_status) && data.upstream_status >= 400 && data.upstream_status < 600)
+        detail.upstream_status = data.upstream_status
       if (['invalid_arguments', 'invalid_request', 'confirmation_required'].includes(code)) {
         for (const k of ['allowed', 'field', 'reason', 'next_action', 'hint'])
           if (data[k] != null) detail[k] = data[k]
       }
+      if (code === 'external_read_guard' && Number.isSafeInteger(data.retry_after_seconds))
+        detail.retry_after_seconds = data.retry_after_seconds
       if (code === 'external_read_guard') {
-        detail.next_action='end_turn'
-        detail.hint='刚读取过外部内容，本轮停止写入。不要等待、重试或切换工具。'
+        detail.next_action = 'end_turn'
+        detail.hint =
+          '管理账号近期读取过外部内容，保护可能跨轮次。请停止本次操作，不要自动等待、重试或切换工具。'
       }
       if (code === 'insufficient_scope' && data.reason === 'partner_restricted') detail.reason = data.reason
       if (typeof data.request_id === 'string' && /^[a-zA-Z0-9_-]{8,64}$/.test(data.request_id)) {
         detail.request_id = data.request_id
         detail.state = data.state
-        detail.next_action = 'check_receipt'
+        detail.next_action = data.state === 'unknown' || data.state === 'pending' ? 'check_receipt' : 'stop'
       }
       if (['device_limit_exceeded', 'device_daily_limit_exceeded', 'admin_web_required'].includes(code)) {
         detail.execution = 'web'
@@ -238,10 +257,10 @@ export class Accounts {
     readonly ctx: Context,
     readonly request: Transport = http(ctx),
   ) {
-    this.file = path.join(ctx.root, 'sessions.json')
+    this.file = path.join(ctx.root, 'private', 'credentials.json')
   }
   private load(): [State, string | undefined] {
-    const raw = read(this.file, true)
+    const raw = read(this.file, true) ?? read(path.join(this.ctx.root, 'sessions.json'), true)
     if (raw === undefined)
       return [{ site: this.ctx.site, installation_id: uid(), accounts: {}, bindings: {} }, raw]
     let s: State
@@ -276,11 +295,30 @@ export class Accounts {
   private async change<T>(cb: (state: State, save: () => void) => Promise<T>) {
     return locked(this.ctx.root, async () => {
       const [s, before] = this.load()
+      const legacy = path.join(this.ctx.root, 'sessions.json')
+      if (before !== undefined && read(this.file, true) === undefined) {
+        ensureDir(path.dirname(this.file))
+        if (read(legacy, true) !== before) fail('config_conflict')
+        fs.renameSync(legacy, this.file)
+      }
       let prev = before
       const save = () => {
         const next = pretty(s)
         if (next !== prev) atomic(this.file, next, prev)
         prev = next
+        // Non-authoritative diagnostic snapshot. Never serialize a grant or display name.
+        const file = path.join(this.ctx.root, 'status.json')
+        const status = pretty({
+          personal: s.bindings.personal ?? null,
+          admin: s.bindings.admin ?? null,
+          pending: !!s.pending || !!s.unverified,
+        })
+        try {
+          const old = read(file, true)
+          if (old !== status) atomic(file, status, old)
+        } catch {
+          /* Diagnostics cannot invalidate a completed login. */
+        }
       }
       const result = await cb(s, save)
       save()
@@ -486,15 +524,43 @@ export class Accounts {
       return { ...this.statusView(d), bindings: s.bindings }
     })
   }
-  async revoke(id?: number) {
+  doctor() {
+    let snapshot: Data = {}
+    try {
+      snapshot = JSON.parse(read(path.join(this.ctx.root, 'status.json'), true) ?? '{}')
+    } catch {
+      return { state: 'repair_required', site: this.ctx.site, version }
+    }
+    const id = (v: unknown) => (Number.isSafeInteger(v) ? v : null)
+    const script = path.join(this.ctx.root, 'bin', 'subqcl.cjs')
+    return {
+      version,
+      site: this.ctx.site,
+      state: 'checked',
+      local_mcp: this.ctx.server,
+      cli_argv: [process.execPath, script, ...this.ctx.args],
+      installed: read(script, true) !== undefined,
+      bindings: { personal: id(snapshot?.personal), admin: id(snapshot?.admin) },
+      authorization_pending: snapshot?.pending === true,
+      snapshot_only: true,
+    }
+  }
+  async revoke(id?: number, slot?: Slot | 'pending') {
+    if ((id == null) === (slot == null))
+      issue('account_id', 'choose_account_id_or_slot', ['personal', 'admin', 'pending'])
+    if (slot !== undefined && !['admin', 'personal', 'pending'].includes(slot))
+      issue('slot', 'invalid_choice')
     return this.change(async (s) => {
       if (id !== undefined && (!Number.isSafeInteger(id) || id <= 0)) fail('account_not_saved')
-      if (id === undefined && (s.pending || s.unverified)) {
+      if (slot === 'pending') {
+        if (!s.pending && !s.unverified) return { state: 'not_authorized' }
         await this.form('revoke', { token: s.pending?.device_code ?? s.unverified!.refresh_token })
         delete s.pending
         delete s.unverified
       } else {
-        const e = s.accounts[id ?? s.bindings.personal ?? s.bindings.admin ?? 0]
+        if (slot && s.bindings.personal != null && s.bindings.personal === s.bindings.admin)
+          issue('account_id', 'shared_grant_requires_account_id')
+        const e = s.accounts[id ?? (slot && s.bindings[slot]) ?? 0]
         if (!e) return { state: 'not_authorized' }
         await this.form('revoke', { token: e.refresh_token })
         detach(s, e.id)
@@ -527,6 +593,9 @@ export class Accounts {
             await this.fresh(state, current, persist, expired === current.access_token)
             return current.access_token
           })
+        const archive = name === 'billing_file' || name === 'admin_billing_file'
+        const endpoint =
+          name === 'billing_file' ? 'billing_export' : name === 'admin_billing_file' ? 'admin_execute' : name
         const get = ['me', 'status', 'balance', 'usage'].includes(name)
         if (route(name) !== slot && name !== 'status' && name !== 'browser_view') fail('wrong_slot')
         try {
@@ -534,9 +603,10 @@ export class Accounts {
           const send = (access: string) =>
             this.request(
               get ? 'GET' : 'POST',
-              get ? name : name === 'browser_view' ? 'browser/start' : 'actions/' + name,
+              get ? name : name === 'browser_view' ? 'browser/start' : 'actions/' + endpoint,
               get ? undefined : body,
               access,
+              archive,
             )
           let result: Data
           try {

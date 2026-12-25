@@ -5,6 +5,7 @@ import { Accounts, Lease, route } from './accounts'
 import { manualSetup, available, gateway, gatewayStatus } from './gateway'
 import { install } from './install'
 import { update } from './update'
+import { runAdmin, validateSave, exportDelivery } from './delivery'
 import { openPage } from './open'
 import { tools, tasks, validate } from './tools'
 
@@ -56,12 +57,7 @@ async function probe(u: Lease, input: Data) {
       )
         fail('protocol_error')
       total = row.count
-      if (
-        row.state === 'probe_succeeded' &&
-        row.billable_call_verified === true &&
-        !row.error &&
-        row.model
-      ) {
+      if (row.state === 'probe_succeeded' && row.billable_call_verified === true && !row.error && row.model) {
         verified.add(row.model)
         summary.verified++
       } else if (row.state === 'skipped') summary.skipped++
@@ -197,12 +193,19 @@ export class Client {
       }
       return result
     }
-    if (name === 'revoke') return this.accounts.revoke()
+    if (name === 'revoke') return this.accounts.revoke(input.account_id, input.slot)
     if (name === 'gateway_status')
       return gatewayStatus(this.ctx, this.accounts.list().bindings.personal ?? undefined)
     if (name === 'gateway_check' && !input.mode)
       return available(this.ctx, input.target, this.switchDetector?.())
     if (name === 'update_notice') return update(this.ctx, input)
+    let save: string | undefined
+    if (name === 'billing_export') {
+      save = input.save
+      validateSave(this.ctx, save)
+      input = { ...input }
+      delete input.save
+    }
     if (name === 'billing_export' && input.export_id && Object.keys(input).length > 1)
       issue('export_id', 'exclusive')
     const u = await this.accounts.lease(
@@ -241,7 +244,9 @@ export class Client {
       }
       return r
     }
-    let out = await u.call(name, input)
+    let out = name === 'admin_execute' ? await runAdmin(this.ctx, u, input) : await u.call(name, input)
+    if (name === 'billing_export' && out.local_download && !open)
+      return exportDelivery(this.ctx, u, out, input, save)
     if (name === 'chat' && !out.content?.trim()) fail('empty_completion', { retry: false })
     if (name === 'billing_export' && wait && out.export_id) {
       const end = now() + 60,

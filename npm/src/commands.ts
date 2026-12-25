@@ -18,7 +18,7 @@ const operations: Record<string, string> = {
   login: 'login [--start | --resume | --wait] [--open | --no-open] [--share-device]',
   'accounts list': 'accounts list',
   'accounts bind': 'accounts bind --slot personal|admin --account-id ID',
-  'accounts revoke': 'accounts revoke --account-id ID',
+  'accounts revoke': 'accounts revoke (--account-id ID | --slot personal|admin|pending)',
   'switch-account': 'switch-account --new | --account-id ID [--slot personal|admin]',
   preflight: 'preflight --task TASK',
   'backup list': 'backup list',
@@ -64,15 +64,11 @@ function byTask(name: string) {
   const word = name.split(' ')[0]
   if (['gateway', 'ccswitch', 'key', 'keys', 'backup', 'rollback'].includes(word)) return 'gateway'
   if (['billing', 'report', 'usage', 'export', 'transactions', 'records'].includes(word)) return 'billing'
-  if (
-    ['promotions', 'recharge', 'recharges', 'subscriptions', 'redeem', 'balance', 'wallet'].includes(word)
-  )
+  if (['promotions', 'recharge', 'recharges', 'subscriptions', 'redeem', 'balance', 'wallet'].includes(word))
     return 'purchase'
   if (['model', 'models', 'available', 'groups', 'changes', 'pricing', 'quotas', 'chat'].includes(word))
     return 'models'
-  if (
-    ['help', 'update', 'setup', 'install', 'uninstall', 'mcp', 'doctor', 'diagnose', 'docs'].includes(word)
-  )
+  if (['help', 'update', 'setup', 'install', 'uninstall', 'mcp', 'doctor', 'diagnose', 'docs'].includes(word))
     return 'setup'
   return word === 'admin' ? 'admin' : 'accounts'
 }

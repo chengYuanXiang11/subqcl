@@ -12,8 +12,8 @@ export function destination(c: Context, cmd: string, r: Data) {
   const known: Record<string, [unknown, RegExp]> = {
     login: [r.verification_uri_complete, /^\/devices#code=[A-Z2-7]{4}-[A-Z2-7]{4}-[A-Z2-7]{4}$/],
     status: [r.manage, /^\/profile\/devices#sensitive-[0-9a-f]{32}$/],
-    recharge_quote: [r.recharge_page, /^\/purchase\?tab=recharge$/],
-    subscriptions: [r.purchase_page, /^\/purchase\?tab=subscription$/],
+    recharge_quote: [r.recharge_page, /^\/zh\/workspace\?panel=recharge$/],
+    subscriptions: [r.purchase_page, /^\/zh\/workspace\?panel=subscription$/],
     billing_export: [r.download_page, /^\/billing\?export_id=[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/],
   }
   if (!Object.hasOwn(known, cmd)) return

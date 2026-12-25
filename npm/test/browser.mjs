@@ -38,11 +38,8 @@ const launches = []
 const launch = async (url) => {
   launches.push(url)
 }
-const direct = c.site + '/purchase?tab=recharge'
-assert.equal(
-  await api.openPreview(c, lease, { ...intent, amount: 11 }, direct, launch, 50),
-  'open_requested',
-)
+const direct = c.site + '/zh/workspace?panel=recharge'
+assert.equal(await api.openPreview(c, lease, { ...intent, amount: 11 }, direct, launch, 50), 'open_requested')
 assert.deepEqual(launches, [direct])
 assert.equal(await api.openPreview(c, lease, intent, direct, launch, 50), 'manual')
 assert.equal(launches.length, 2)

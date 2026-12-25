@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import path from 'node:path'
 import { exitCode } from './diagnostics'
 import { resolveCommand, catalog, commandIndex, hosts, cliHelp, hostSpec, switchesFor } from './commands'
 import { openPage } from './open'
@@ -7,7 +8,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { Client, enrich } from './client'
-import { Data, asError, fail, issue, now, version } from './core'
+import { Data, asError, fail, issue, now, version, read } from './core'
 import {
   tools,
   names,
@@ -24,10 +25,12 @@ import {
 import { clients } from './install'
 import { switchStatus, verifyGateway } from './gateway'
 import { list, rollback } from './files'
-import { update, updateNotice } from './update'
+import { update, updateNotice, recordPublished } from './update'
 
 function attachNotice(app: Client, name: string, result: Data) {
-  if (!['account_overview', 'me', 'billing', 'usage', 'balance', 'subscriptions'].includes(name)) return
+  if (!['status', 'account_overview', 'me', 'billing', 'usage', 'balance', 'subscriptions'].includes(name))
+    return
+  recordPublished(app.ctx, result.latest_cli_version)
   const notice = updateNotice(app.ctx)
   if (notice) result.meta = { ...result.meta, update: notice }
 }
@@ -71,6 +74,9 @@ async function run(app: Client, words: string[]): Promise<Data> {
   const c = app.ctx
   if (words[0] === 'docs' && words.length === 2 && words[1] === '--json')
     return { ...reference(c), cli: catalog(false) }
+  // A quoted zsh help query is always read-only. Do not split arbitrary inputs.
+  if (words.length === 1 && /^[a-z_][a-z0-9_-]*(?: [a-z_][a-z0-9_-]*)* --help$/.test(words[0]))
+    words = words[0].split(' ')
   const wantHelp = words.at(-1) === '--help'
   const args = wantHelp ? words.slice(0, -1) : words.slice()
   if (!args.length || (args[0] === 'help' && !wantHelp)) {
@@ -86,16 +92,49 @@ async function run(app: Client, words: string[]): Promise<Data> {
   if (wantHelp && args[0] === 'admin' && args.length === 1) {
     if (!app.accounts.adminVisible()) fail('admin_required', { next_action: 'bind_admin' })
     return {
-      commands: ['admin catalog', 'admin execute', ...Object.keys(shortcuts).map((k) => 'admin ' + k)],
+      commands: [
+        'admin catalog',
+        'admin execute',
+        'admin receipt',
+        ...Object.keys(shortcuts).map((k) => 'admin ' + k),
+      ],
     }
+  }
+  if (args[0] === 'admin' && args[1] === 'receipt') {
+    if (wantHelp) return { usage: 'admin receipt --request-id ID', mutating: false }
+    const { request_id } = flags(localSpec('!request_id'), args.slice(2))
+    return app.execute('admin_execute', { operation: 'status', request_id })
   }
   if (args[0] === 'admin' && !['catalog', 'execute'].includes(args[1])) {
     const key = Object.hasOwn(shortcuts, args.slice(1, 3).join(' ')) ? args.slice(1, 3).join(' ') : args[1]
     if (!Object.hasOwn(shortcuts, key)) issue('command', 'unknown_or_unavailable')
-    const resolved = shortcut(key, words.slice(key.split(' ').length + 1))
+    const params = words.slice(key.split(' ').length + 1)
+    const passwordFile = key === 'users create' ? options(params, '--password-file') : undefined
+    const resolved = shortcut(key, params)
     if (resolved.spec) {
       if (!app.accounts.adminVisible()) fail('admin_login_required')
-      return help(c, 'admin ' + key, resolved.spec)
+      return {
+        ...help(c, 'admin ' + key, resolved.spec),
+        ...(key === 'users create'
+          ? {
+              cli_options: ['--password-file PRIVATE_FILE'],
+              hint: '不传则自动生成，初始密码只写本机私有文件。',
+            }
+          : {}),
+      }
+    }
+    if (passwordFile) {
+      // macOS exposes its system temp roots as /var and /tmp symlinks.
+      // Keep the file and all user-controlled path components under lstat checks.
+      const absolute = path.resolve(passwordFile)
+      const canonical =
+        process.platform === 'darwin' ? absolute.replace(/^\/(var|tmp)\//, '/private/$1/') : absolute
+      const value = read(canonical, true)?.replace(/\r?\n$/, '')
+      if (!value || /[\r\n]/.test(value) || Buffer.byteLength(value) > 72)
+        issue('password_file', 'invalid_value')
+      const data = JSON.parse(resolved.input.params)
+      data.body.password = value
+      resolved.input.params = JSON.stringify(data)
     }
     return app.execute('admin_execute', resolved.input)
   }
@@ -110,9 +149,7 @@ async function run(app: Client, words: string[]): Promise<Data> {
         ? { clients: clients(c) }
         : cmd === 'preflight'
           ? {
-              tasks: Object.keys(tasks).filter(
-                (n) => !n.startsWith('admin_') || app.accounts.adminVisible(),
-              ),
+              tasks: Object.keys(tasks).filter((n) => !n.startsWith('admin_') || app.accounts.adminVisible()),
               writes: false,
             }
           : {},
@@ -145,22 +182,17 @@ async function run(app: Client, words: string[]): Promise<Data> {
     if (cmd === 'ccswitch_status') return switchStatus(app.switchDetector?.())
     return { backups: list(c).map((s) => ({ backup_id: s.id, target: s.target, state: s.state })) }
   }
+  if (cmd === 'doctor' && (args.length === 0 || (args.length === 1 && args[0] === '--json')))
+    return app.accounts.doctor()
+  if (cmd === 'accounts_revoke') return app.execute('revoke', flags(tools.revoke, args))
   if (cmd === 'accounts_list') {
     if (args.length) issue('arguments', 'unexpected')
     return app.accounts.list()
   }
-  if (
-    ['switch-account', 'switch_account', 'accounts_switch', 'accounts_revoke', 'accounts_bind'].includes(
-      cmd,
-    )
-  ) {
-    if (args.length === 1 && args[0] === '--new' && !['accounts_revoke', 'accounts_bind'].includes(cmd))
+  if (['switch-account', 'switch_account', 'accounts_switch', 'accounts_bind'].includes(cmd)) {
+    if (args.length === 1 && args[0] === '--new' && cmd !== 'accounts_bind')
       return app.accounts.login(true, true)
     const d = flags(localSpec('!account_id:integer slot'), args)
-    if (cmd === 'accounts_revoke') {
-      if (d.slot) issue('slot', 'unexpected')
-      return app.accounts.revoke(d.account_id)
-    }
     if ((cmd === 'accounts_bind' || d.slot) && !['admin', 'personal'].includes(d.slot))
       issue('slot', 'invalid_choice', ['admin', 'personal'])
     return app.accounts.select(d.account_id, d.slot)
@@ -242,8 +274,7 @@ export async function launch(app: Client, args: string[]) {
       console.log(version)
       return
     }
-    if (args.includes('--help') && args.indexOf('--help') !== args.length - 1)
-      issue('help', 'expected_last')
+    if (args.includes('--help') && args.indexOf('--help') !== args.length - 1) issue('help', 'expected_last')
     const fields = options(args, '--fields')?.split(',')
     const format = options(args, '--format') ?? 'json'
     if (!['pretty', 'table', 'json', 'markdown'].includes(format)) issue('format', 'invalid_choice')
@@ -260,6 +291,11 @@ export async function launch(app: Client, args: string[]) {
         'next_action',
         'manage',
         'browser',
+        'file',
+        'password_file',
+        'download_confirmed',
+        'download_error',
+        'password_delivery',
         'download_page',
         'purchase_page',
         'recharge_page',

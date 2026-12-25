@@ -19,20 +19,18 @@ export const schema = (s: Spec) => ({
 })
 export const visibleTools = (admin: boolean) =>
   Object.keys(tools).filter((n) => !n.startsWith('admin_') || admin)
-export const tasks: Record<
-  string,
-  { slot: Slot; tool: string; sensitive?: boolean; chargeable?: boolean }
-> = {
-  connect: { slot: 'personal', tool: 'key_configure', sensitive: true, chargeable: true },
-  configure_only: { slot: 'personal', tool: 'key_configure', sensitive: true },
-  test_connection: { slot: 'personal', tool: 'gateway_probe', sensitive: true, chargeable: true },
-  regression: { slot: 'personal', tool: 'model_probe', sensitive: true, chargeable: true },
-  chat: { slot: 'personal', tool: 'chat', sensitive: true, chargeable: true },
-  key_create: { slot: 'personal', tool: 'key_create', sensitive: true },
-  billing_export: { slot: 'personal', tool: 'billing_export' },
-  admin_read: { slot: 'admin', tool: 'admin_execute' },
-  admin_write: { slot: 'admin', tool: 'admin_execute', sensitive: true },
-}
+export const tasks: Record<string, { slot: Slot; tool: string; sensitive?: boolean; chargeable?: boolean }> =
+  {
+    connect: { slot: 'personal', tool: 'key_configure', sensitive: true, chargeable: true },
+    configure_only: { slot: 'personal', tool: 'key_configure', sensitive: true },
+    test_connection: { slot: 'personal', tool: 'gateway_probe', sensitive: true, chargeable: true },
+    regression: { slot: 'personal', tool: 'model_probe', sensitive: true, chargeable: true },
+    chat: { slot: 'personal', tool: 'chat', sensitive: true, chargeable: true },
+    key_create: { slot: 'personal', tool: 'key_create', sensitive: true },
+    billing_export: { slot: 'personal', tool: 'billing_export' },
+    admin_read: { slot: 'admin', tool: 'admin_execute' },
+    admin_write: { slot: 'admin', tool: 'admin_execute', sensitive: true },
+  }
 const flag = (field: string) => '--' + field.replaceAll('_', '-')
 export function help(ctx: Context, name: string, s: Spec) {
   const keys = Object.keys(s.properties)
@@ -96,8 +94,7 @@ function distance(left: string, right: string) {
   return row[right.length]
 }
 function unknown(key: string, allowed: string[]) {
-  const candidate =
-    key.length < 65 && key.length > 2 ? allowed.find((k) => distance(key, k) <= 2) : undefined
+  const candidate = key.length < 65 && key.length > 2 ? allowed.find((k) => distance(key, k) <= 2) : undefined
   fail('invalid_arguments', {
     field: /^[a-z][a-z0-9_]{0,40}$/.test(key) ? key : 'flag',
     reason: 'unknown_flag',
@@ -192,6 +189,7 @@ export const shortcuts: Record<string, [string, string, 'path' | 'body' | 'query
   'groups list': ['groups.list', page + ' search', 'query'],
   'subscriptions list': ['subscriptions.list', page + ' user_id:integer group_id:integer status', 'query'],
   dashboard: ['dashboard', '', 'query'],
+  'users count': ['dashboard', '', 'query'],
   'ops status': [
     'ops.status',
     'period timezone time_range start_time end_time platform group_id:integer',

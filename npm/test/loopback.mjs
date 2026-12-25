@@ -63,6 +63,40 @@ export async function loopback(t) {
         res.writeHead(code, { 'content-type': 'application/json' })
         res.end(JSON.stringify(obj))
       }
+      if (mode === 'version' && op === 'status')
+        return send({
+          state: 'active',
+          role: 'user',
+          id: token(17, 'a').split('.')[0],
+          account_id: 17,
+          expires_at: expires,
+          latest_cli_version: '99.0.1',
+        })
+      if (mode === 'unknown' && op === 'actions/admin_execute') {
+        if (body.operation === 'status') return send({ state: 'unknown', request_id: body.request_id })
+        return send({ error: 'internal_error', request_id: body.request_id, state: 'unknown' }, 422)
+      }
+      if (mode === 'password' && op === 'actions/admin_execute')
+        return send({ state: 'succeeded', initial_password: 'local-test-material', data: { id: 350 } })
+      if (mode === 'archive' && op === 'actions/billing_export') {
+        if (req.headers.accept === 'application/zip') {
+          const zip = Buffer.from(
+            '504b0304140000000000000021000000000000000000000000000100000061504b010214001400000000000000210000000000000000000000000001000000000000000000000000000000000061504b050600000000010001002f0000001f0000000000',
+            'hex',
+          )
+          res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': zip.length })
+          res.end(zip)
+          return
+        }
+        return send({
+          local_download: true,
+          status: 'completed',
+          export_id: job,
+          row_count: 0,
+          download_available: true,
+          next_action: 'download',
+        })
+      }
       if (op === 'code')
         return send({
           verification_uri: origin + '/devices',
@@ -155,8 +189,7 @@ export async function loopback(t) {
       if (op === 'actions/promotions') return send({ referral: { frozen: 3 } })
       if (op === 'actions/subscriptions')
         return send({ active_count: 0, plans: body.include_plans ? [{ id: 23 }] : [] })
-      if (op === 'actions/changes_list')
-        return send({ items: [{ category: 'announcement' }], partial: true })
+      if (op === 'actions/changes_list') return send({ items: [{ category: 'announcement' }], partial: true })
       if (op === 'actions/models') return send({ models: [{ id: 'demo' }] })
       if (op === 'actions/model_capabilities')
         return send({

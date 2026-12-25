@@ -26,7 +26,7 @@ group(
 )
 group(
   exitCodes.api,
-  'protocol_error response_too_large operation_failed model_unavailable usage_changed protocol_mismatch protocol_unverified empty_completion rate_limited confirmation_required device_limit_exceeded device_daily_limit_exceeded admin_web_required',
+  'operation_unconfirmed operation_rejected internal_error target_not_found protocol_error response_too_large operation_failed model_unavailable usage_changed protocol_mismatch protocol_unverified empty_completion rate_limited confirmation_required device_limit_exceeded device_daily_limit_exceeded admin_web_required',
 )
 group(exitCodes.network, 'network_error poll_timeout')
 group(

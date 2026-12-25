@@ -141,7 +141,8 @@ test('a lease cannot change account, site, slot, or replay a pending write', asy
     requests.some((r) => r.endpoint === 'actions/admin_execute'),
     false,
   )
-  await accounts.revoke()
+  await assert.rejects(accounts.revoke(), { code: 'invalid_arguments' })
+  await accounts.revoke(undefined, 'pending')
   assert.deepEqual(accounts.list().bindings, { personal: 2, admin: 1 })
 })
 test('structured errors and short commands share the same field conventions', async (t) => {
@@ -179,6 +180,7 @@ test('admin-only status and revoke leave the personal pointer empty', async (t) 
   assert.equal(state.slots.personal, null)
   assert.equal(state.slot, 'admin')
   await assert.rejects(accounts.lease('personal', false), { code: 'login_required' })
-  assert.equal((await accounts.revoke()).account_id, 19)
+  await assert.rejects(accounts.revoke(), { code: 'invalid_arguments' })
+  assert.equal((await accounts.revoke(undefined, 'admin')).account_id, 19)
   assert.equal((await accounts.login(false)).authenticated, false)
 })

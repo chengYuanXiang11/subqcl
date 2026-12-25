@@ -76,7 +76,7 @@ test('pairing generation: a revoked waiter cannot consume a replacement pairing'
   assert.equal(f.traffic[0].body.platform, process.platform)
   assert.equal(f.traffic[0].body.hostname, undefined)
   assert.equal(f.traffic[0].body.device_fingerprint, undefined)
-  await f.cli(['revoke'])
+  await f.cli(['revoke', '--slot', 'pending'])
   const next = await f.cli(['login', '--open', '--start'])
   assert.equal(next.browser, 'manual')
   assert.equal((await closed)[0], 4)
@@ -98,14 +98,14 @@ test('transport diagnostics on an untrusted TLS connection contain no request se
 test('browser destinations reject off-site, malformed and privileged links', () => {
   const c = api.context('dev')
   for (const url of [
-    c.site + '.example.org/purchase?tab=recharge',
+    c.site + '.example.org/zh/workspace?panel=recharge',
     c.site + '/admin/users',
-    c.site + '/purchase?tab=recharge&next=evil',
-    c.site + '/purchase?tab=recharge#token',
+    c.site + '/zh/workspace?panel=recharge&next=evil',
+    c.site + '/zh/workspace?panel=recharge#token',
   ]) {
     assert.equal(api.destination(c, 'recharge_quote', { recharge_page: url }), undefined)
   }
-  const ok = c.site + '/purchase?tab=recharge'
+  const ok = c.site + '/zh/workspace?panel=recharge'
   assert.equal(api.destination(c, 'recharge_quote', { recharge_page: ok }), ok)
   assert.equal(api.destination(c, 'admin_execute', { manage: ok }), undefined)
 })
@@ -113,11 +113,11 @@ test('browser destinations reject off-site, malformed and privileged links', () 
 test('loopback handoff pins the actor, rejects wrong Host and state and expires without a browser', async (t) => {
   const f = await loopback(t)
   await f.signIn(17)
-  const { stdout, stderr } = await promisify(execFile)(
-    process.execPath,
-    [path.resolve('test/browser.mjs')],
-    { env: f.env, cwd: f.home, timeout: 12000 },
-  )
+  const { stdout, stderr } = await promisify(execFile)(process.execPath, [path.resolve('test/browser.mjs')], {
+    env: f.env,
+    cwd: f.home,
+    timeout: 12000,
+  })
   assert.equal(stderr, '')
   const start = f.traffic.filter((x) => x.op === 'browser/start')
   assert.equal(start.length, 4)

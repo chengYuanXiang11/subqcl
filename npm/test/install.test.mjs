@@ -45,7 +45,11 @@ test('install and handshake offline for every supported host in an isolated prof
     assert.deepEqual(r.cli_argv, [process.execPath, r.executable, '--env', 'dev'])
     assert.equal(cli(['--help'], 0, r.executable).version, api.version)
   }
-  assert.equal(fs.readdirSync(path.join(ctx.root, 'bin')).length, 1)
+  const entries = fs.readdirSync(path.join(ctx.root, 'bin'))
+  assert.equal(entries.filter((n) => /^subqcl-[a-f0-9]+\.cjs$/.test(n)).length, 1)
+  const doctor = cli(['doctor', '--json'], 0, path.join(ctx.root, 'bin', 'subqcl.cjs'))
+  assert.equal(doctor.installed, true)
+  assert.equal(doctor.site, ctx.site)
 })
 test('install, repair and remove preserve other JSON and TOML settings and customized skills', (t) => {
   const { home, cli } = isolation(t)

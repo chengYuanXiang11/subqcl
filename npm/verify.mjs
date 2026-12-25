@@ -8,6 +8,7 @@ process.chdir(fileURLToPath(new URL('.', import.meta.url)))
 const mode = process.argv[2] ?? 'suite'
 const gates = {
   suite: [
+    '0.13.2 safe delivery',
     'command contract:',
     'pairing generation:',
     'loopback handoff pins',
@@ -65,8 +66,7 @@ for await (const { type, data } of run({ files, concurrency: true, timeout: 1200
   }
   passed++
   for (const prefix of required)
-    if (data.name === prefix || (prefix.length > 12 && data.name.startsWith(prefix)))
-      required.delete(prefix)
+    if (data.name === prefix || (prefix.length > 12 && data.name.startsWith(prefix))) required.delete(prefix)
 }
 console.log('Gate', mode, 'passed', passed, 'failed or skipped', failures, 'missing', required.size)
 if (required.size) console.error([...required])

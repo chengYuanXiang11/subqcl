@@ -80,13 +80,21 @@ test('real argv, bound identity, TLS transport, output and receipt across histor
   assert.deepEqual(denied.limits, { per_admin_day: 2000, currency: 'USD' })
   assert.equal(denied.retry, false)
   f.mode('')
+  const beforeRevoke = f.traffic.length
+  for (const args of [['revoke'], ['accounts', 'revoke']])
+    assert.equal((await f.cli(args, { error: true, exit: 2 })).error, 'invalid_arguments')
+  await f.cli(['revoke --help'])
+  const doctor = await f.cli(['doctor', '--json'])
+  assert.deepEqual(doctor.bindings, { personal: 17, admin: 19 })
+  assert.doesNotMatch(JSON.stringify(doctor), /token|user_code|display_name/)
+  assert.equal(f.traffic.length, beforeRevoke)
   await f.cli(['accounts', 'revoke', '--account-id', '17'])
   const status = await f.cli(['status'])
   assert.deepEqual(status.bindings, { personal: null, admin: 19 })
   assert.equal(status.slots.admin.account_id, 19)
   assert.equal(status.state, 'authorized')
   assert.equal((await f.cli(['me'], { error: true })).error, 'login_required')
-  assert.equal((await f.cli(['revoke'])).account_id, 19)
+  assert.equal((await f.cli(['revoke', '--slot', 'admin'])).account_id, 19)
   assert.equal((await f.cli(['status'])).state, 'not_authorized')
 })
 
@@ -97,7 +105,7 @@ test('host files, project cwd, modes and transport boundaries with real subproce
     assert.equal(r.mode, 'manual')
     assert.equal(r.target, 'claude')
     assert.equal(r.writes, false)
-    assert.equal(r.keys_url, f.origin + '/keys')
+    assert.equal(r.keys_url, f.origin + '/zh/workspace?panel=keys')
     assert.equal(f.traffic.length, 0)
   })
   await f.signIn(17)
@@ -283,4 +291,84 @@ test('only 44 personal definitions and 2 admin tools are advertised', () => {
     ),
   )
   assert.ok(bytes < 28000, 'unexpected schema size ' + bytes)
+})
+
+test('0.13.2 safe delivery, publication, device receipts and cold start', async (t) => {
+  const f = await loopback(t)
+  await f.signIn(17)
+  const root = path.join(f.home, '.config', 'subqcl-js', 'dev')
+  assert.ok(fs.existsSync(path.join(root, 'private', 'credentials.json')))
+  assert.doesNotMatch(fs.readFileSync(path.join(root, 'status.json'), 'utf8'), /token|user_code|display_name/)
+  f.mode('version')
+  assert.equal((await f.cli(['status'])).meta.update.available, '99.0.1')
+  await f.cli(['update', '--skip', '99.0.1'])
+  assert.equal((await f.cli(['status'])).meta?.update, undefined)
+  f.mode('archive')
+  const exported = await f.cli(['billing', 'export', '--save', 'bill.zip'])
+  assert.equal(exported.download_confirmed, true)
+  assert.equal(exported.file, path.join(fs.realpathSync(f.home), 'Downloads', 'bill.zip'))
+  assert.equal(fs.readFileSync(exported.file).subarray(0, 2).toString(), 'PK')
+  assert.equal(
+    (await f.cli(['billing', 'export', '--export-id', exported.export_id, '--save', 'bill.zip']))
+      .download_error,
+    'file_exists',
+  )
+  const resume = ['billing', 'export', '--export-id', exported.export_id]
+  const first = await f.cli(resume)
+  assert.equal(first.download_confirmed, true)
+  const again = await f.cli(resume)
+  assert.equal(again.file, first.file)
+  assert.equal(again.reused_existing, true)
+  assert.equal(again.download_confirmed, true)
+  const different = Buffer.alloc(first.bytes, 1)
+  fs.writeFileSync(first.file, different)
+  const conflict = await f.cli(resume)
+  assert.equal(conflict.download_error, 'file_exists')
+  assert.equal(conflict.download_confirmed, false)
+  assert.equal(conflict.file, undefined)
+  assert.match(conflict.hint, /同名文件/)
+  assert.deepEqual(fs.readFileSync(first.file), different)
+  if (process.platform !== 'win32') {
+    fs.unlinkSync(first.file)
+    fs.symlinkSync(exported.file, first.file)
+    const link = await f.cli(resume)
+    assert.equal(link.download_confirmed, false)
+    assert.equal(link.file, undefined)
+    assert.ok(fs.lstatSync(first.file).isSymbolicLink())
+  }
+  const start = f.traffic.length
+  await f.cli(['billing', 'export', '--save', '../unsafe.zip'], { error: true, exit: 2 })
+  assert.equal(f.traffic.length, start)
+  f.mode('')
+  await f.signIn(19)
+  const args = ['admin', 'users', 'create', '--email', 'create@example.org']
+  const original = path.join(f.home, 'input.txt')
+  fs.writeFileSync(original, 'Synthetic-Pass-42', { mode: 0o600 })
+  if (process.platform !== 'win32') {
+    const link = path.join(f.home, 'unsafe.txt')
+    fs.symlinkSync(original, link)
+    const before = f.traffic.length
+    assert.equal((await f.cli([...args, '--password-file', link], { error: true })).error, 'unsafe_config')
+    assert.equal(f.traffic.length, before)
+  }
+  f.mode('password')
+  const created = await f.cli(args)
+  assert.ok(created.password_file)
+  assert.equal(fs.readFileSync(created.password_file, 'utf8').trim(), 'local-test-material')
+  if (process.platform !== 'win32') assert.equal(fs.statSync(created.password_file).mode & 0o777, 0o600)
+  assert.match(path.basename(path.dirname(created.password_file)), /^subqcl-initial-/)
+  fs.unlinkSync(created.password_file)
+  fs.rmdirSync(path.dirname(created.password_file))
+  f.mode('unknown')
+  const since = f.traffic.length
+  const reply = await f.cli(args, { error: true, exit: 5 })
+  assert.equal(reply.error, 'operation_unconfirmed')
+  assert.equal(reply.retry, false)
+  const traffic = f.traffic.slice(since)
+  assert.deepEqual(
+    traffic.map((r) => r.body.operation),
+    ['users.create', 'status'],
+  )
+  assert.equal(traffic[0].body.request_id, traffic[1].body.request_id)
+  assert.equal((await f.cli(['admin', 'receipt', '--request-id', reply.request_id])).state, 'unknown')
 })

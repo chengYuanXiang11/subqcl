@@ -93,9 +93,7 @@ function mcpEdit(c: Context, client: string, source: string | undefined, script:
     args = [script, ...c.args, 'mcp'],
     name = c.server
   const entry: Data =
-    client === 'opencode'
-      ? { type: 'local', command: [cmd, ...args], enabled: true }
-      : { command: cmd, args }
+    client === 'opencode' ? { type: 'local', command: [cmd, ...args], enabled: true } : { command: cmd, args }
   if (['claude', 'vscode', 'qoder-cli', 'codebuddy-cli'].includes(client)) entry.type = 'stdio'
   if (client === 'copilot-cli') Object.assign(entry, { type: 'local', env: {}, tools: ['*'] })
   const managed = (prev: Data) => {
@@ -136,9 +134,7 @@ function mcpEdit(c: Context, client: string, source: string | undefined, script:
       '^\\[mcp_servers\\.' + name + '\\][^\\n]*\\n[\\s\\S]*?(?=^\\[|(?![\\s\\S]))',
       'm',
     )
-    const next = previous
-      ? raw.replace(pattern, () => (remove ? '' : block))
-      : raw.trimEnd() + '\n\n' + block
+    const next = previous ? raw.replace(pattern, () => (remove ? '' : block)) : raw.trimEnd() + '\n\n' + block
     doc.mcp_servers ??= {}
     if (remove) delete doc.mcp_servers[name]
     else doc.mcp_servers[name] = entry
@@ -272,13 +268,7 @@ export function install(c: Context, action: string, client: string, options: Dat
         } else {
           const after = remove ? undefined : pretty(desired)
           if (after !== manifest) changeset.push({ file: marker, before: manifest, after })
-          out.skill = changeset.length
-            ? remove
-              ? 'remove'
-              : check
-                ? 'missing_or_old'
-                : 'saved'
-            : 'current'
+          out.skill = changeset.length ? (remove ? 'remove' : check ? 'missing_or_old' : 'saved') : 'current'
           planned.push(...changeset)
         }
       }
@@ -290,6 +280,14 @@ export function install(c: Context, action: string, client: string, options: Dat
       results.push(out)
     }
     const out: Data = results.length === 1 ? results[0] : { client, site: c.site, version, hosts: results }
+    if (local && !remove) {
+      const file = path.join(c.root, 'bin', 'subqcl.cjs')
+      const before = read(file, true)
+      const marker = '// subqcl launcher v1'
+      const after = marker + '\nrequire("./' + path.basename(script) + '")\n'
+      if (before !== undefined && !before.startsWith(marker + '\n')) fail('config_conflict')
+      if (before !== after) edits.set(file, { file, before, after })
+    }
     const files = [...edits.values()]
     if (remove && !options.confirm)
       return {

@@ -355,7 +355,7 @@ export function manualSetup(c: Context, target: string) {
     state: 'manual_setup_required',
     target,
     writes: false,
-    keys_url: c.site + '/keys',
+    keys_url: c.site + '/zh/workspace?panel=keys',
     base_url: base,
     protocol: protocol ?? 'check_client',
     endpoint:
@@ -375,21 +375,18 @@ export function available(c: Context, target: string, registered?: boolean) {
     site: c.site,
     state: 'choose_method',
     writes: false,
-    keys_url: c.site + '/keys',
+    keys_url: c.site + '/zh/workspace?panel=keys',
     credential_hint: '禁止粘贴凭据。请本人选择密钥编号。',
     ...switchStatus(registered),
   }
 }
 export function verifyGateway(c: Context, accountID: number, args: Data) {
-  if (!direct.includes(args.target) || (args.mode && args.mode !== 'direct'))
-    issue('mode', 'expected_direct')
+  if (!direct.includes(args.target) || (args.mode && args.mode !== 'direct')) issue('mode', 'expected_direct')
   if (!args.key_id) issue('key_id', 'required')
   const candidates = list(c).filter(
     (s) => s.account_id === accountID && s.target === args.target && s.state === 'applied',
   )
-  const snapshot = candidates.find(
-    (s) => s.key_id === args.key_id && (!args.model || s.model === args.model),
-  )
+  const snapshot = candidates.find((s) => s.key_id === args.key_id && (!args.model || s.model === args.model))
   const valid = snapshot && entry(snapshot)
   const state = !candidates.length
     ? 'not_configured'
@@ -491,17 +488,7 @@ export async function gateway(
     const previous =
       prior ??
       list(c).find((s) => s.account_id === u.id && s.target === target && s.model === model && entry(s))
-    createFiles(
-      c,
-      u,
-      target,
-      a.key_id,
-      model,
-      details.display_name,
-      'preview',
-      previous,
-      caps.supports_tools,
-    )
+    createFiles(c, u, target, a.key_id, model, details.display_name, 'preview', previous, caps.supports_tools)
     const saved = await u.call('configure_module', input)
     if (
       saved.id !== a.key_id ||

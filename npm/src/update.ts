@@ -80,6 +80,20 @@ const installVersion: Npm = async (cwd, args) => {
   }
 }
 
+export function recordPublished(c: Context, latest: unknown) {
+  if (typeof latest !== 'string' || !stable.test(latest) || compare(latest, version) <= 0) return
+  try {
+    const file = path.join(c.root, 'available.json')
+    const old = read(file, true)
+    if (old) {
+      const previous = JSON.parse(old)
+      if (previous.checked_at + 86400 > now() && compare(previous.version, latest) > 0) return
+    }
+    atomic(file, JSON.stringify({ version: latest, checked_at: now() }), old)
+  } catch {
+    /* Optional notices must not turn a successful query into a failure. */
+  }
+}
 export function updateNotice(c: Context) {
   try {
     const last = JSON.parse(read(path.join(c.root, 'available.json'), true) ?? 'null')
