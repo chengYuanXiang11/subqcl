@@ -1,6 +1,6 @@
-# subqcl 0.13.2 · TOK
+# subqcl 0.13.3 · TOK
 
-面向个人账号的本地 CLI 与 stdio MCP。默认连接 https://tok.my 。需配套的 0.13.2 服务端。本地使用 Node.js 22.13 或更高版本和 npm。一个包提供所有平台的 CLI、MCP 和 Skill。
+面向个人账号的本地 CLI 与 stdio MCP。默认连接 https://tok.my 。需配套的 0.13.3 服务端。本地使用 Node.js 22.13 或更高版本和 npm。一个包提供所有平台的 CLI、MCP 和 Skill。
 
 [安装与连接](./INSTALL.md) · [English](./INSTALL.en.md) · [设备管理](https://tok.my/ai-integration)
 
@@ -11,7 +11,7 @@ main 分支包含候选代码，发布进度请查看 [GitHub Releases](https://
 以 WorkBuddy 为例，把 workbuddy 换成当前宿主编号即可。
 
 ```sh
-npx -y --ignore-scripts subqcl@0.13.2 setup --client workbuddy
+npx -y --ignore-scripts subqcl@0.13.3 setup --client workbuddy
 ```
 
 按 next_action 和 hint 完成授权。只安装时将 setup 换成 install。无需全局安装，已有全局版本保留。setup 会先安装 Skill、参考文件和独立的本地 MCP，再连接账号。先安装再加载 Skill。远程 MCP 使用独立 OAuth。

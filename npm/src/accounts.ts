@@ -123,18 +123,23 @@ export function http(ctx: Context): Transport {
         for (const k of ['allowed', 'field', 'reason', 'next_action', 'hint'])
           if (data[k] != null) detail[k] = data[k]
       }
-      if (code === 'external_read_guard' && Number.isSafeInteger(data.retry_after_seconds))
-        detail.retry_after_seconds = data.retry_after_seconds
       if (code === 'external_read_guard') {
+        const seconds = data.retry_after_seconds
+        let wait = ''
+        if (Number.isSafeInteger(seconds) && seconds > 0) {
+          detail.retry_after_seconds = seconds
+          wait = seconds < 60 ? `约剩 ${seconds} 秒。` : `约剩 ${Math.ceil(seconds / 60)} 分钟。`
+        }
         detail.next_action = 'end_turn'
-        detail.hint =
-          '管理账号近期读取过外部内容，保护可能跨轮次。请停止本次操作，不要自动等待、重试或切换工具。'
+        detail.executed = false
+        detail.hint = `管理账号近期读取过外部内容，本次操作未执行。${wait}紧急操作可由本人在站点后台办理。请勿自动等待、重试或切换工具。`
       }
       if (code === 'insufficient_scope' && data.reason === 'partner_restricted') detail.reason = data.reason
       if (typeof data.request_id === 'string' && /^[a-zA-Z0-9_-]{8,64}$/.test(data.request_id)) {
         detail.request_id = data.request_id
         detail.state = data.state
-        detail.next_action = data.state === 'unknown' || data.state === 'pending' ? 'check_receipt' : 'stop'
+        if (code !== 'external_read_guard')
+          detail.next_action = data.state === 'unknown' || data.state === 'pending' ? 'check_receipt' : 'stop'
       }
       if (['device_limit_exceeded', 'device_daily_limit_exceeded', 'admin_web_required'].includes(code)) {
         detail.execution = 'web'

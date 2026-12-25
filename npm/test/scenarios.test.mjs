@@ -80,6 +80,18 @@ test('real argv, bound identity, TLS transport, output and receipt across histor
   assert.deepEqual(denied.limits, { per_admin_day: 2000, currency: 'USD' })
   assert.equal(denied.retry, false)
   f.mode('')
+  f.mode('guard')
+  const beforeGuard = f.traffic.length
+  const blocked = await f.cli(['admin', 'users', 'credit', '--id', '42', '--balance', '2', '--preview'], {
+    error: true,
+    exit: 4,
+  })
+  assert.equal(blocked.retry_after_seconds, 566)
+  assert.equal(blocked.next_action, 'end_turn')
+  assert.equal(blocked.executed, false)
+  assert.match(blocked.hint, /10 分钟.*站点后台/)
+  assert.equal(f.traffic.length, beforeGuard + 1)
+  f.mode('')
   const beforeRevoke = f.traffic.length
   for (const args of [['revoke'], ['accounts', 'revoke']])
     assert.equal((await f.cli(args, { error: true, exit: 2 })).error, 'invalid_arguments')
@@ -165,6 +177,9 @@ test('host files, project cwd, modes and transport boundaries with real subproce
     for (const cmd of ['diagnose', 'probe']) {
       const r = await f.cli(['gateway', cmd, 'workbuddy', x.backup_id])
       assert.equal(r.entry_verified, true)
+      assert.equal(r.runtime_verified, false)
+      if (cmd === 'probe') assert.match(r.hint, /实测均已通过.*新开会话/)
+      else assert.equal(r.hint, undefined)
     }
     const rotated = await f.cli([
       'gateway',

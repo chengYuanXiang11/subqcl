@@ -337,8 +337,12 @@ async function inspect(u: Lease, s: Snapshot, probe: boolean, operation?: string
   if (operation) payload.request_id = operation
   const out = await u.call(probe ? 'probe_module' : 'connection_check', payload)
   if (out.key_id !== s.key_id || out.model !== s.model || out.target !== s.target) fail('protocol_error')
+  const verified = probe && out.state === 'probe_succeeded' && out.billable_call_verified === true
   return {
     ...out,
+    ...(verified && {
+      hint: '本地配置条目与单次模型实测均已通过。请在目标客户端新开会话并选择该模型，如未显示请重启客户端。',
+    }),
     backup_id: s.id,
     file_verified: matches(s),
     entry_verified: true,
@@ -563,6 +567,8 @@ export async function gateway(
       out.test = await inspect(u, bound, true, result.saved.operation_id)
       out.test_state = out.test.state
       out.billable_call_verified = out.test.billable_call_verified
+      if (out.test_state === 'probe_succeeded' && out.billable_call_verified === true)
+        out.hint = out.test.hint
     }
   } catch (e) {
     out.test = asError(e)

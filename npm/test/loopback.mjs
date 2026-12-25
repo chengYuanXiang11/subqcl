@@ -72,6 +72,8 @@ export async function loopback(t) {
           expires_at: expires,
           latest_cli_version: '99.0.1',
         })
+      if (mode === 'guard' && op === 'actions/admin_execute')
+        return send({ error: 'external_read_guard', retry_after_seconds: 566 }, 403)
       if (mode === 'unknown' && op === 'actions/admin_execute') {
         if (body.operation === 'status') return send({ state: 'unknown', request_id: body.request_id })
         return send({ error: 'internal_error', request_id: body.request_id, state: 'unknown' }, 422)
@@ -209,6 +211,7 @@ export async function loopback(t) {
       if (op === 'actions/connection_check' || op === 'actions/probe_module') {
         if (['project', 'env'].includes(body.target)) return send({ error: 'invalid_request' }, 400)
         return send({
+          billable_call_verified: op.endsWith('probe_module'),
           state: op.endsWith('probe_module') ? 'probe_succeeded' : 'gateway_visible',
           target: body.target,
           key_id: body.key_id,
