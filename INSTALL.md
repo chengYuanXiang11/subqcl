@@ -1,4 +1,4 @@
-# TOK 助手 0.13.0
+# TOK 助手 0.13.1
 
 只在目标站点 https://tok.my 操作，复用同账号授权。站点不符即停。已有远程 OAuth 或无终端时直接用本站 /mcp，由本人确认后查 connection_status。工具未加载就提示在同一客户端重连。
 
@@ -7,7 +7,7 @@
 先把 CLIENT 换成当前宿主编号，例如 workbuddy、codex 或 codex-desktop，然后执行一次。
 
 ```sh
-npx -y --ignore-scripts subqcl@0.13.0 setup --client CLIENT
+npx -y --ignore-scripts subqcl@0.13.1 setup --client CLIENT
 ```
 
 先完成安装，再加载新版 Skill。安装会一起补齐官方参考文件，保留自定义内容和其他服务。仅安装时将 setup 换成 install，完成后停止。无需全局安装。需要 Node.js 22.13 或以上和 npm，缺少本地运行环境时可使用本站远程 MCP。
@@ -24,3 +24,5 @@ npx -y --ignore-scripts subqcl@0.13.0 setup --client CLIENT
 ## 后续查询
 
 概况中的余额看 wallet 或授权范围内的 balance，今日分模型消费看 group_by=model 的 actual_cost。查报价用 subqcl models offers --all，比价用 subqcl models compare，指定导出用 subqcl billing export。产品用法查[本站手册](/docs/tok)。任务参数见 [Skill](/skills/subqcl/SKILL.md)，授权、更新和故障恢复见[账户说明](/skills/subqcl/references/account.md)。仅按本人要求写入或付费，批量探测前确认范围与估价。
+
+工具名、参数和回执仅供内部执行。默认用自然语言说明结果，不向用户复述命令、字段或内部编号。后续优先复用同站同账号 MCP 或 cli_argv。

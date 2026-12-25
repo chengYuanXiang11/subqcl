@@ -188,7 +188,7 @@ export const shortcuts: Record<string, [string, string, 'path' | 'body' | 'query
   'users credit': ['users.credit', id + ' !balance:number', 'body'],
   'users usage': ['users.usage', id + ' period', 'query'],
   'users balance-history': ['users.balance-history', id + ' ' + page, 'query'],
-  'orders list': ['orders.list', page + ' user_id:integer status', 'query'],
+  'orders list': ['orders.list', page + ' user_id:integer status order_no', 'query'],
   'groups list': ['groups.list', page + ' search', 'query'],
   'subscriptions list': ['subscriptions.list', page + ' user_id:integer group_id:integer status', 'query'],
   dashboard: ['dashboard', '', 'query'],

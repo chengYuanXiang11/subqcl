@@ -66,6 +66,9 @@ test('real argv, bound identity, TLS transport, output and receipt across histor
       if (id === 'referral') assert.equal(result.referral.frozen, 3)
       if (id === 'public changes') assert.equal(result.items[0].category, 'announcement')
     })
+  const order = await f.cli(['admin', 'orders', 'list', '--order-no', 'sub2_example'])
+  assert.equal(order.operation, 'orders.list')
+  assert.deepEqual(JSON.parse(f.traffic.at(-1).body.params), { query: { order_no: 'sub2_example' } })
   f.mode('budget')
   const denied = await f.cli(['admin', 'users', 'credit', '--id', '42', '--balance', '2', '--preview'], {
     error: true,

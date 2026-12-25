@@ -1,6 +1,6 @@
-# subqcl 0.13.0 · TOK
+# subqcl 0.13.1 · TOK
 
-面向个人账号的本地 CLI 与 stdio MCP。默认连接 https://tok.my 。需配套的 0.13.0 服务端。本地使用 Node.js 22.13 或更高版本和 npm。一个包提供所有平台的 CLI、MCP 和 Skill。
+面向个人账号的本地 CLI 与 stdio MCP。默认连接 https://tok.my 。需配套的 0.13.1 服务端。本地使用 Node.js 22.13 或更高版本和 npm。一个包提供所有平台的 CLI、MCP 和 Skill。
 
 [安装与连接](./INSTALL.md) · [English](./INSTALL.en.md) · [设备管理](https://tok.my/ai-integration)
 
@@ -11,7 +11,7 @@ main 分支包含候选代码，发布进度请查看 [GitHub Releases](https://
 以 WorkBuddy 为例，把 workbuddy 换成当前宿主编号即可。
 
 ```sh
-npx -y --ignore-scripts subqcl@0.13.0 setup --client workbuddy
+npx -y --ignore-scripts subqcl@0.13.1 setup --client workbuddy
 ```
 
 按 next_action 和 hint 完成授权。只安装时将 setup 换成 install。无需全局安装，已有全局版本保留。setup 会先安装 Skill、参考文件和独立的本地 MCP，再连接账号。先安装再加载 Skill。远程 MCP 使用独立 OAuth。
@@ -44,7 +44,7 @@ subqcl ccswitch import --target claude --key-id 42 --model YOUR_MODEL_ID --dry-r
 
 42 为示例编号。密钥和分组分别选择。默认输出 JSON，常用查询支持 pretty、table 和 markdown。比价只按当前无缓存文本报价估算。批量报价一次最多检查 200 把密钥。仅当 next_action 为 next_page 时，沿用原筛选条件并传 --page 和 next_page 的值。查询失败的密钥不会触发翻页。CC Switch 预览不改配置，导入需本人在页面确认，默认不启用。
 
-导出账单用 `subqcl billing export --billing-type balance --wait`，最多等待一分钟。默认立即返回任务编号。后续用 `subqcl billing export --export-id YOUR_EXPORT_ID` 查询同一任务。只在本人要求导出时创建。
+导出账单用 `subqcl billing export --wait`，最多等待一分钟。默认立即返回任务编号。后续用 `subqcl billing export --export-id YOUR_EXPORT_ID` 查询同一任务。只在本人要求导出时创建。
 
 ## 权限与费用
 
@@ -94,7 +94,7 @@ CLI 成功结果写 stdout。错误 JSON 写 stderr，退出码非零。账单�
 - `subqcl backup list` 列出恢复点，`subqcl rollback --id ID` 按编号恢复。修改过的配置需先核对冲突。
 - 本版在 `~/.config/subqcl-js/<env>` 独立保存授权与恢复点，首次使用需重新授权。遇到同名旧服务，先核对并在宿主中移除旧注册。无需迁移旧客户端文件。
 
-支付配置、分组与渠道变更、执行退款仅限管理后台。助手可查配置及试算。已有用户授信调整走后台专用入口。以当前站点管理目录中的 limits 为准，超限后不要拆单重试。
+管理员开启敏感操作后可按本站目录修改支付配置、分组和渠道，核对订单及试算后按明确要求退款。已有用户授信调整走后台专用入口。以当前站点管理目录中的 limits 为准，超限后不要拆单重试。
 
 ## 命令、设备与验收
 

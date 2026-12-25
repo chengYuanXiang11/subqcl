@@ -151,6 +151,32 @@ class ReleaseTests(unittest.TestCase):
                 release["bind"](["unrelated"])
             self.assertEqual(run.call_count, len(names))
 
+    def test_assistant_rules(self):
+        with ZipFile(release["SITE"]) as archive:
+            def read(name):
+                return archive.read("skills/subqcl/" + name + ".md").decode()
+            main = read("SKILL")
+            presentation = read("references/presentation")
+            recovery = read("references/recovery")
+            account = read("references/account")
+            billing = read("references/billing")
+            self.assertNotIn("管理密钥、账单导出和付费调用", presentation)
+            self.assertIn("无需敏感操作", presentation)
+            self.assertIn("无需敏感操作", main)
+            self.assertIn("内部编号", presentation)
+            self.assertNotIn("--billing-type balance", billing)
+            self.assertIn("含 0 条", billing)
+            self.assertNotIn("展示本次 backup_id", recovery)
+            self.assertIn("仅在备份成功", recovery)
+            self.assertNotIn("直接执行一次", account)
+            for text in ("禁止自行挑选", "禁止同轮写资金", "冻结 ID 集合", "users.partner-preview", "affiliates.overview", "query.order_no"):
+                self.assertIn(text, account)
+            self.assertIn("out_trade_no", account)
+            self.assertIn("users.get 省略用户名", account)
+            self.assertNotIn("备注、公告、订单列表", account)
+            self.assertIn("勿反复 npx", main)
+            self.assertIn("cli_argv", main)
+
     def test_skill_lookup_order(self):
         with ZipFile(release["SITE"]) as archive:
             skill = archive.read("skills/subqcl/SKILL.md").decode()

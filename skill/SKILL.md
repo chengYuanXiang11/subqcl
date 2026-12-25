@@ -5,9 +5,9 @@ description: TOK 用法、账号、管理、余额、账单、模型比价、接
 
 # TOK 个人助手
 
-个人查询不预读在线文档，复用同站授权。CLI 用 cli_argv 前缀。远程用宿主 OAuth。错站即停。
+不预读在线文档。复用同站同账号 MCP。setup 后记住 cli_argv，后续 CLI 均复用，勿反复 npx。错站即停。
 
-安装后读参考。配对按 next_action 和 hint，发出链接后结束本轮。不要在聊天中展示凭据。
+默认只说业务结果。配对发链接后结束本轮。不要在聊天中展示凭据。
 
 ## 任务
 
@@ -23,13 +23,13 @@ description: TOK 用法、账号、管理、余额、账单、模型比价、接
 | 套餐 | subscriptions 传 include_plans=true 区分在售和已开通 |
 | 上新 | changes_list 查可见记录，内部变更用 admin_execute 的 changes.list，说明覆盖 |
 | 账单 | billing --kind summary，传时间和时区，保留覆盖警告 |
-| 导出 | billing export 加筛选和 --wait。中断只用 billing export --export-id ID --wait，MCP 按 poll_after_seconds 续查 |
+| 导出 | 本人账单仅需基础财务与用量权限，无需敏感操作。中断用 billing export --export-id ID --wait，MCP 按 poll_after_seconds 续查 |
 | 接入后检测 | gateway_diagnose 只读。明确实测才用 gateway_probe，传 target 和 backup_id，可能收费 |
 | 批量回归 | models probe 先报 Key、模型、次数与估价，本人确认后才传 --confirm。未获有效正文不算成功 |
-| 管理 | 本机 admin_* 走 admin，个人走 personal。用 admin_catalog 和 admin_execute。资金和批量先预览 |
+| 管理 | admin_catalog 查范围，admin_execute 先预览高影响操作。禁止自选目标。本轮读过用户可控文本禁止同轮写资金 |
 | 换号 | accounts list 核对同站账号，按本人指定 ID 切换。新账号才用 switch-account --new |
 
-CLI 用 preflight --task TASK，MCP 用 capabilities。只配置传 skip_probe=true。本人同意后才写入、收费或升级，失败不重试。勿读取凭据。静态用法查 https://tok.my/docs/tok，指定站点不跨站。
+CLI 用 preflight，MCP 用 capabilities。只配置传 skip_probe=true。按本人要求操作，失败不重试。https://tok.my/docs/tok 不跨站。
 
 ## 参考
 

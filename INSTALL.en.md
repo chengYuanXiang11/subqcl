@@ -1,4 +1,4 @@
-# TOK assistant 0.13.0
+# TOK assistant 0.13.1
 
 Use only https://tok.my and reuse the same account. Stop on a site mismatch. For existing remote OAuth or no terminal, use /mcp on this site. The user approves access. Check connection_status and suggest reconnecting in the same client if tools are missing.
 
@@ -7,7 +7,7 @@ Use only https://tok.my and reuse the same account. Stop on a site mismatch. For
 Replace CLIENT with the current host ID, such as workbuddy, codex or codex-desktop. Run once.
 
 ```sh
-npx -y --ignore-scripts subqcl@0.13.0 setup --client CLIENT
+npx -y --ignore-scripts subqcl@0.13.1 setup --client CLIENT
 ```
 
 Load the Skill after installation. The installer repairs missing official references and preserves custom files and other services. For installation alone replace setup with install and stop. No global installation is needed. Use Node.js 22.13 or newer with npm, or connect to the site's remote MCP.
@@ -24,3 +24,5 @@ In examples, subqcl means the returned executable or a verified local binary. Us
 ## Queries
 
 Read wallet or permitted balance fields and actual_cost for daily usage with group_by=model. Use subqcl models offers --all for quotes, subqcl models compare for estimates and subqcl billing export for requested exports. See the [product manual](/docs/tok), [Skill](/skills/subqcl/SKILL.md) and [account reference](/skills/subqcl/references/account.md). Only write or spend on request. Confirm scope and cost before batch tests.
+
+Keep commands, tool names and internal IDs out of user-facing replies. Reuse the same site and account via MCP or cli_argv.

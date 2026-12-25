@@ -107,6 +107,10 @@ export function http(ctx: Context): Transport {
         for (const k of ['allowed', 'field', 'reason', 'next_action', 'hint'])
           if (data[k] != null) detail[k] = data[k]
       }
+      if (code === 'external_read_guard') {
+        detail.next_action='end_turn'
+        detail.hint='刚读取过外部内容，本轮停止写入。不要等待、重试或切换工具。'
+      }
       if (code === 'insufficient_scope' && data.reason === 'partner_restricted') detail.reason = data.reason
       if (typeof data.request_id === 'string' && /^[a-zA-Z0-9_-]{8,64}$/.test(data.request_id)) {
         detail.request_id = data.request_id
@@ -122,6 +126,8 @@ export function http(ctx: Context): Transport {
             [
               'per_operation',
               'per_admin_day',
+              'promotion_usd_per_day',
+              'partner_accounts_per_day',
               'bonus_amount',
               'max_uses',
               'min_uses',
