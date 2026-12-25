@@ -41,7 +41,7 @@
     "@types/node": "22",
     "esbuild": "0.27.3",
     "prettier": "3.6.2",
-    "smol-toml": "1.6.1",
+    "smol-toml": "1.9.0",
     "typescript": "5.9.3",
     "zod": "3.25.76"
   }
