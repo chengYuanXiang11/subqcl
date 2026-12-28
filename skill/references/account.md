@@ -63,6 +63,7 @@ CLI 预检用 preflight --task，配置用 configure_only，配置并实测用 c
 ## 版本提醒
 
 - 本地 CLI 与 MCP 任一业务查询收到 update_notice 时，在答复末尾原样提示一次，不自动更新。按站点和新版限频 24 小时，稍后为 7 天，跳过只针对该版。检查失败不影响业务，reconnect 只提示重连。
+- 问为什么没有更新提示，先用 `update notice --action current` 查本站本地记录。unknown 或 stale 不能判断已是最新版。offered 表示工具已发出，无法确认宿主是否展示。later 为稍后，skipped 为跳过。
 - 用户主动问版本时用 `subqcl update --check --client <client>`，或用本地 update_notice 传 action=check。仅在确有版本不兼容证据时说明受影响功能。避免把授权、网络或服务器错误归因于版本。
 - 本人选稍后或跳过时，用 update_notice 传 action=later 或 skip 及提醒中的 version。CLI 可用 `subqcl update --later <version>` 或 `subqcl update --skip <version>`。稍后为 7 天，跳过仅限该版。
 - 本人明确同意更新后，用当前站点的 `subqcl update --client <client> --version <version> --confirm`。仅按已核对的确切版本更新，CLIENT 换成当前宿主，保留站点参数。按返回结果分别核对 CLI、Skill 和 MCP。若只支持远程工具，不能声称已更新本机。宿主管理注册时沿用宿主入口，不直接修改设置。若需要重连或重启，说明后等待新会话验证，不重复授权或发起付费测试。

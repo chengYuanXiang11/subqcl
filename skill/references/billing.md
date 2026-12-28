@@ -2,6 +2,13 @@
 
 wallet 一次返回 account_id、as_of、可用额、现金、授信、已用和剩余信用及冻结。available 已含可用信用，不能重复相加。只有 balance 权限时只报能看到的字段。用 usage 查今天合计，用 report 按 model 分列，均以 actual_cost 和美元为准，默认上海时间。部分失败单独说明，不能填零。
 
+只问平台是否支持退款时，无需读取个人账单。TOK 支持有条件的订单退款，用户可在本站「我的订单」查看申请入口。本人已完成的余额充值订单需满足渠道和资金条件。可直接用个人助手查资格和申请，无需跳转网页办理。
+
+- 明确本人订单后用 orders refund-check --order-id ID（MCP 为 order_refund_check）。只问能否退款或金额时停在此步。eligible 仅说明订单资格。estimated_refund_cash 是试算，confirmed_refund_cash 是已核实的退款现金，按 currency 报告。空值表示未知。申请不扣款，不能承诺银行卡到账时间。
+- 仅本人明确要求申请整笔订单、目标唯一并给出理由时，用 orders refund-request --order-id ID --reason 理由（MCP 为 order_refund_request）。需要敏感授权。只要求退部分金额时不要整单申请。REFUND_REQUESTED 表示已申请，不能报退款成功。中断、重复或结果不明时查同站同账号原订单状态，禁止重提。工具缺失、无权限或没有历史订单都不能证明平台不支持退款。订单退款也不能证明支持提现。
+
+查本人退款记录用 recharges 核对状态。区分申请中、处理中、失败、部分退款和已退款。refund_amount 可表示申请或累计退款额度，不能直接汇总为已退现金。没有核实原路退款现金时明确说明金额未知。不能用实付、可用余额或赠送额度推算。不得切换到管理员身份代办。
+
 充值订单查 recharges。实际入账、兑换或调账查 transactions，消费账单查 billing，套餐查 subscriptions，平台限制查 quotas。用户要求明细时再查 records。分开呈现订单支付币种与账户美元。已写入的 Key 直连消费和助手 chat 的授权来源不同。
 
 查单 Key 用 report 带 key_id，不能改用账户总额。账单用 billing，按明确时区和起止时间查 summary、breakdown 或 entries。分组维度可用 model_group、day_model_group。信用额度用 billing_type=credit，钱包用 balance，未分组用 ungrouped=true。翻页保留原条件及时间边界，沿用 next_cursor，不混用页码。历史扣费只按当时的账单解释，指标缺失时列已知小计和覆盖警告，不报零。去重请求数取汇总，缓存创建和读取分列。

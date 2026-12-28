@@ -65,7 +65,7 @@ def site_bundle():
     require(ref["version"] == CORE, "CLI reference version mismatch")
     spec = json.loads((ROOT / "npm/src/spec.json").read_text())
     personal = {k: v for k,v in spec.items() if not k.startswith("admin_")}
-    require(len(personal) == 44 and set(spec)-set(personal) == {"admin_catalog","admin_execute"}, "Unexpected tool surface")
+    require(len(personal) == 46 and set(spec)-set(personal) == {"admin_catalog","admin_execute"}, "Unexpected tool surface")
     require(set(ref["commands"]) == set(personal), "Mismatched CLI documentation")
     for name, tool in personal.items():
         schema = ref["commands"][name]["inputSchema"]

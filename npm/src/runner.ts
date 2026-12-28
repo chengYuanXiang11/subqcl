@@ -9,6 +9,8 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { Client, enrich } from './client'
+import { Accounts } from './accounts'
+import { checkedStdin } from './stdio'
 import { Data, asError, fail, issue, now, version, read } from './core'
 import {
   tools,
@@ -106,7 +108,7 @@ async function serve(app: Client) {
       return { isError: true, content: [{ type: 'text', text: JSON.stringify(enrich(asError(e))) }] }
     }
   })
-  await server.connect(new StdioServerTransport())
+  await server.connect(new StdioServerTransport(checkedStdin()))
 }
 function printFailure(result: Data) {
   process.stderr.write(JSON.stringify(result) + '\n')
@@ -314,6 +316,10 @@ function options(args: string[], flag: string) {
 }
 export async function launch(app: Client, args: string[]) {
   try {
+    if (args[0] === '--personal-only') {
+      args.shift()
+      app = new Client(app.ctx, new Accounts(app.ctx, app.accounts.request, true))
+    }
     if (args.length === 1 && args[0] === 'mcp') {
       await serve(app)
       return
@@ -359,6 +365,7 @@ export async function launch(app: Client, args: string[]) {
         'export_id',
         'status',
         'retry',
+        'order_id',
         'account_id',
         'actor_account_id',
         'request_id',
@@ -374,8 +381,11 @@ export async function launch(app: Client, args: string[]) {
       result = Object.fromEntries(Object.entries(result).filter(([k]) => keep.has(k)))
     }
     if (format === 'markdown') console.log('```json\n' + JSON.stringify(result, null, 2) + '\n```')
-    else if (format === 'table') console.table(result.items ?? result.data?.items ?? result)
-    else console.log(JSON.stringify(result, null, format === 'pretty' ? 2 : 0))
+    else if (format === 'table') {
+      const rows = result.items ?? result.data?.items ?? result
+      console.table(rows)
+      if (rows !== result && result.update_notice) console.log(result.update_notice)
+    } else console.log(JSON.stringify(result, null, format === 'pretty' ? 2 : 0))
   } catch (e) {
     printFailure(enrich(asError(e)))
   }

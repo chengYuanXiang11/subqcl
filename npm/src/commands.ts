@@ -65,7 +65,7 @@ function byTask(name: string) {
   const word = name.split(' ')[0]
   if (['gateway', 'ccswitch', 'key', 'keys', 'backup', 'rollback'].includes(word)) return 'gateway'
   if (['billing', 'report', 'usage', 'export', 'transactions', 'records'].includes(word)) return 'billing'
-  if (['promotions', 'recharge', 'recharges', 'subscriptions', 'redeem', 'balance', 'wallet'].includes(word))
+  if (['orders', 'promotions', 'recharge', 'recharges', 'subscriptions', 'redeem', 'balance', 'wallet'].includes(word))
     return 'purchase'
   if (['model', 'models', 'available', 'groups', 'changes', 'pricing', 'quotas', 'chat'].includes(word))
     return 'models'
@@ -99,9 +99,11 @@ export function catalog(admin: boolean) {
   const canonical = visibleTools(admin)
     .filter((n) => !['login_start', 'login_resume'].includes(n))
     .map((n) =>
-      n.startsWith('model_') && Object.hasOwn(names, 'models ' + n.slice(6))
-        ? 'models ' + n.slice(6)
-        : (Object.keys(names).find((k) => names[k] === n && k === n.replaceAll('_', ' ')) ?? n),
+      n.startsWith('order_refund_')
+        ? 'orders refund-' + n.slice('order_refund_'.length)
+        : n.startsWith('model_') && Object.hasOwn(names, 'models ' + n.slice(6))
+          ? 'models ' + n.slice(6)
+          : (Object.keys(names).find((k) => names[k] === n && k === n.replaceAll('_', ' ')) ?? n),
     )
   return {
     commands: [

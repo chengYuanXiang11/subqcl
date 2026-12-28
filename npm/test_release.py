@@ -201,6 +201,13 @@ class ReleaseTests(unittest.TestCase):
             self.assertIn("update --check", account)
             self.assertNotIn("/prod/bin/",main)
             self.assertIn("下载目录", billing)
+            self.assertIn("退款", main)
+            for text in ("orders refund-check", "orders refund-request", "不能报退款成功", "禁止重提"):
+                self.assertIn(text, billing)
+            for text in ("无需读取个人账单", "不能证明平台不支持退款", "不能直接汇总为已退现金", "不得切换到管理员身份"):
+                self.assertIn(text, billing)
+            self.assertIn("update notice --action current", account)
+            self.assertIn("无法确认宿主是否展示", account)
 
     def test_skill_lookup_order(self):
         with ZipFile(release["SITE"]) as archive:

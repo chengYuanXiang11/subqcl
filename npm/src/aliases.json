@@ -26,5 +26,7 @@
   "admin catalog": "admin_catalog",
   "admin execute": "admin_execute",
   "changes list": "changes_list",
+  "orders refund-check": "order_refund_check",
+  "orders refund-request": "order_refund_request",
   "recharge quote": "recharge_quote"
 }

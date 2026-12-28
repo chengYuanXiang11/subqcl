@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import { connectionHint, selectNewLogin, isProduction, pinnedOrigin } from './production'
 import { recordPublished } from './update'
+import { exactRefundTarget } from './refund-json'
 import path from 'node:path'
 import { networkFailure } from './diagnostics'
 import { deviceInfo } from './device'
@@ -32,6 +33,7 @@ export type Transport = (
 type Grant = { access_token: string; refresh_token: string; expires_at: number; access_expires_at: number }
 type Entry = Grant & { id: number; role: 'admin' | 'user'; display_name?: string }
 type Pair = {
+  personal_only?: true
   generation: string
   device_code: string
   user_code: string
@@ -46,7 +48,7 @@ type State = {
   accounts: Record<string, Entry>
   bindings: Partial<Record<Slot, number>>
   pending?: Pair
-  unverified?: Grant
+  unverified?: Grant & { personal_only?: true }
 }
 export type Lease = {
   slot: Slot
@@ -124,7 +126,11 @@ export function http(ctx: Context): Transport {
         if (n > 8 * 1024 * 1024) fail('response_too_large')
         buf.push(chunk)
       }
-      data = JSON.parse(Buffer.concat(buf).toString())
+      const text = Buffer.concat(buf).toString()
+      if (res.status === 200 && (action === 'actions/order_refund_request' || action === 'actions/order_refund_check') &&
+          !exactRefundTarget(text, false))
+        throw new SyntaxError('ambiguous refund target')
+      data = JSON.parse(text)
     } catch (err) {
       if (!(err instanceof SyntaxError)) networkFailure(err)
       fail('protocol_error', { retry: false })
@@ -253,8 +259,9 @@ function detach(s: State, id: number) {
   for (const k of ['admin', 'personal'] as const) if (s.bindings[k] === id) delete s.bindings[k]
   delete s.accounts[id]
 }
-function slotInfo(s: State) {
-  const { personal, admin } = s.bindings
+function slotInfo(s: State, personalOnly: boolean) {
+  const { personal } = s.bindings
+  const admin = personalOnly ? undefined : s.bindings.admin
   return {
     bindings: { personal: personal ?? null, admin: admin ?? null },
     slots: {
@@ -282,6 +289,7 @@ export class Accounts {
   constructor(
     readonly ctx: Context,
     readonly request: Transport = http(ctx),
+    readonly personalOnly = false,
   ) {
     this.file = path.join(ctx.root, 'private', 'credentials.json')
   }
@@ -373,6 +381,7 @@ export class Accounts {
     return this.request('POST', op, new URLSearchParams({ client_id: 'subqcl', ...body }).toString())
   }
   adminVisible() {
+    if (this.personalOnly) return false
     const [s] = this.load(),
       entry = s.accounts[s.bindings.admin ?? 0]
     return entry?.role === 'admin' && entry.expires_at > now()
@@ -382,8 +391,10 @@ export class Accounts {
     return {
       site: s.site,
       installation_id: raw ? s.installation_id : undefined,
-      ...slotInfo(s),
-      accounts: Object.values(s.accounts).map(visible),
+      ...slotInfo(s, this.personalOnly),
+      accounts: Object.values(s.accounts)
+        .filter((e) => !this.personalOnly || e.id === s.bindings.personal)
+        .map(visible),
       authorization_pending: !!s.pending || !!s.unverified,
     }
   }
@@ -408,6 +419,8 @@ export class Accounts {
   }
   private async complete(s: State, save: () => void): Promise<Data | undefined> {
     const p = s.pending
+    if (this.personalOnly && ((p && !p.personal_only) || (s.unverified && !s.unverified.personal_only)))
+      fail('authorization_pending', { next_action: 'complete_in_original_client' })
     if (p) {
       if (p.expires_at <= now()) {
         delete s.pending
@@ -421,6 +434,7 @@ export class Accounts {
           device_code: p.device_code,
         })
         s.unverified = validateGrant(reply, p.device_code.split('.')[0])
+        if (p.personal_only) s.unverified.personal_only = true
         delete s.pending
         save()
       } catch (err) {
@@ -450,6 +464,7 @@ export class Accounts {
         refresh_token: g.refresh_token,
       })
       s.unverified = validateGrant(reply, g.access_token.split('.')[0])
+      if (g.personal_only) s.unverified.personal_only = true
       save()
     }
     const status = await this.request('GET', 'status', undefined, s.unverified.access_token)
@@ -462,9 +477,12 @@ export class Accounts {
       save()
       fail('account_slot_occupied', { account_id: e.id, next_action: 'bind_existing' })
     }
-    bind(s, e)
+    if (s.unverified.personal_only) {
+      s.accounts[e.id] = e
+      s.bindings.personal = e.id
+    } else bind(s, e)
     delete s.unverified
-    return { ...this.statusView(status), ...slotInfo(s) }
+    return { ...this.statusView(status), ...slotInfo(s, this.personalOnly) }
   }
   private statusView(d: Data): Data {
     const { id, hostname, device_hint, ...profile } = d
@@ -498,7 +516,8 @@ export class Accounts {
       const result = await this.complete(s, save)
       if (result) return result
       const personal = s.accounts[s.bindings.personal ?? 0]
-      const slot: Slot = !start && (!personal || personal.expires_at <= now()) ? 'admin' : 'personal'
+      const slot: Slot =
+        !this.personalOnly && !start && (!personal || personal.expires_at <= now()) ? 'admin' : 'personal'
       const current = s.accounts[s.bindings[slot] ?? 0]
       if (!add && current && current.expires_at > now()) {
         await this.fresh(s, current, save)
@@ -518,10 +537,10 @@ export class Accounts {
           save()
           unbound('admin')
         }
-        return { ...this.statusView(d), slot, ...slotInfo(s) }
+        return { ...this.statusView(d), slot, ...slotInfo(s, this.personalOnly) }
       }
       if (!start)
-        return { ...slotInfo(s), state: 'not_authorized', authenticated: false, sensitive_access: false }
+        return { ...slotInfo(s, this.personalOnly), state: 'not_authorized', authenticated: false, sensitive_access: false }
       if (this.ctx.env === 'prod' && !Object.keys(s.accounts).length && !s.pending && !s.unverified) {
         await selectNewLogin(this.ctx)
         s.site = this.ctx.site
@@ -541,6 +560,7 @@ export class Accounts {
       )
         fail('protocol_error')
       s.pending = {
+        ...(this.personalOnly && { personal_only: true as const }),
         generation: uid(),
         device_code: d.device_code,
         user_code: d.user_code,
@@ -554,6 +574,7 @@ export class Accounts {
     })
   }
   async select(id: number, slot?: Slot) {
+    if (this.personalOnly) fail('insufficient_scope')
     return this.change(async (s, save) => {
       if (s.pending || s.unverified) fail('authorization_pending')
       const e = s.accounts[id] ?? fail('account_not_saved')
@@ -589,12 +610,13 @@ export class Accounts {
       local_mcp: this.ctx.server,
       cli_argv: [process.execPath, script, ...this.ctx.args],
       installed: read(script, true) !== undefined,
-      bindings: { personal: id(snapshot?.personal), admin: id(snapshot?.admin) },
+      bindings: { personal: id(snapshot?.personal), admin: this.personalOnly ? null : id(snapshot?.admin) },
       authorization_pending: snapshot?.pending === true,
       snapshot_only: true,
     }
   }
   async revoke(id?: number, slot?: Slot | 'pending') {
+    if (this.personalOnly && slot !== 'personal') fail('insufficient_scope')
     if ((id == null) === (slot == null))
       issue('account_id', 'choose_account_id_or_slot', ['personal', 'admin', 'pending'])
     if (slot !== undefined && !['admin', 'personal', 'pending'].includes(slot))
@@ -613,14 +635,16 @@ export class Accounts {
         if (!e) return { state: 'not_authorized' }
         await this.form('revoke', { token: e.refresh_token })
         detach(s, e.id)
-        return { state: 'revoked', account_id: e.id, ...slotInfo(s) }
+        return { state: 'revoked', account_id: e.id, ...slotInfo(s, this.personalOnly) }
       }
-      return { state: 'revoked', ...slotInfo(s) }
+      return { state: 'revoked', ...slotInfo(s, this.personalOnly) }
     })
   }
   async lease(slot: Slot, write: boolean): Promise<Lease> {
+    if (this.personalOnly && slot !== 'personal') fail('insufficient_scope')
     return this.change(async (s, save) => {
       if (s.pending || s.unverified) {
+        if (this.personalOnly && write) fail('authorization_pending')
         if (write) fail('authorization_pending', s.pending ? handoff(s.pending, this.ctx) : {})
         const outcome = await this.complete(s, save)
         if (outcome?.state === 'authorization_pending') {

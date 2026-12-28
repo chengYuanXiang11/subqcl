@@ -123,7 +123,12 @@ export function validate(s: Spec, data: Data) {
   return data
 }
 export function flags(s: Spec, args: string[]) {
-  if (args.length === 1 && args[0].trimStart().startsWith('{')) return validate(s, parse(args[0]))
+  if (args.length === 1 && args[0].trimStart().startsWith('{')) {
+    // JSON.parse accepts duplicate keys and rounds numbers before validation.
+    if (s === tools.order_refund_request || s === tools.order_refund_check)
+      issue('order_id', 'use_explicit_order_id_flag')
+    return validate(s, parse(args[0]))
+  }
   const data: Data = Object.create(null)
   for (let i = 0; i < args.length; i++) {
     const a = args[i],
@@ -142,6 +147,7 @@ export function flags(s: Spec, args: string[]) {
       if (!['true', 'false'].includes(v)) issue(key, 'invalid_boolean', ['true', 'false'])
       data[key] = v === 'true'
     } else if (t === 'integer' || t === 'number') {
+      if (t === 'integer' && !/^[1-9]\d*$/.test(v)) issue(key, 'invalid_type', ['integer'])
       if (!/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(v)) issue(key, 'invalid_number')
       data[key] = Number(v)
     } else data[key] = v

@@ -99,16 +99,49 @@ export function recordPublished(c: Context, latest: unknown) {
     /* Optional notices must not turn a successful query into a failure. */
   }
 }
-export function updateNotice(c: Context) {
+// A local report never claims a notice. The host may have received it without
+// displaying it. Missing or expired evidence must not imply "up to date".
+function noticeStatus(c: Context): Data {
+  const load = (file: string) => JSON.parse(read(path.join(c.root, file), true) ?? 'null')
   try {
-    const last = JSON.parse(read(path.join(c.root, 'available.json'), true) ?? 'null')
-    if (!last || last.checked_at + 86400 < now() || compare(last.version, version) <= 0) return
-    const pref = JSON.parse(read(path.join(c.root, 'update-notice.json'), true) ?? 'null')
-    if (pref?.version === last.version && (!pref.until || pref.until > now())) return
-    return { current: version, available: last.version, notify: true, action: 'offer_update' }
+    const last = load('available.json')
+    if (!last || !Number.isSafeInteger(last.checked_at) || !stable.test(last.version))
+      return { notice_state: 'unknown' }
+    const at = now()
+    if (last.checked_at + 86400 < at) return { notice_state: 'stale', checked_at: last.checked_at }
+    const known = { available: last.version, checked_at: last.checked_at }
+    if (compare(last.version, version) <= 0) return { ...known, notice_state: 'current' }
+    const pref = load('update-notice.json')
+    const sent = load('notified.json')
+    const offered = sent?.version === last.version && Number.isSafeInteger(sent.until)
+    const info = {
+      ...known,
+      ...(offered && {
+        offered_at: sent.until - 86400,
+        display_confirmed: null,
+      }),
+    }
+    if (pref?.version === last.version) {
+      if (!pref.until) return { ...info, notice_state: 'skipped' }
+      if (pref.until > at) return { ...info, notice_state: 'later', until: pref.until }
+    }
+    if (offered && sent.until > at) return { ...info, notice_state: 'offered', until: sent.until }
+    return {
+      ...info,
+      notice_state: 'available',
+      update: {
+        current: version,
+        available: last.version,
+        notify: true,
+        action: 'offer_update',
+      },
+    }
   } catch {
-    return
+    return { notice_state: 'unknown' }
   }
+}
+export function updateNotice(c: Context) {
+  return noticeStatus(c).update
 }
 // Claim the notification once across CLI processes and long-lived MCP sessions.
 // Failures or contention here must never interrupt a business response.
@@ -140,7 +173,7 @@ export async function update(c: Context, args: Data, run: Npm = npm, apply: Npm 
   if (args.action === 'check' && args.version) issue('version', 'exclusive')
   const out: Data = { current: version, site: c.site, changed: false }
   const file = path.join(c.root, 'update-notice.json')
-  if (args.action === 'current') return { ...out, update: updateNotice(c) }
+  if (args.action === 'current') return { ...out, ...noticeStatus(c) }
   if (
     args.client &&
     (typeof args.client !== 'string' ||

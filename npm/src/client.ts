@@ -200,6 +200,9 @@ export class Client {
     if (name === 'gateway_check' && !input.mode)
       return available(this.ctx, input.target, this.switchDetector?.())
     if (name === 'update_notice') return update(this.ctx, input)
+    if (name === 'order_refund_request' &&
+        ([...input.reason.trim()].length > 256 || input.reason.includes('\0')))
+      issue('reason', 'invalid_value')
     let save: string | undefined
     if (name === 'billing_export') {
       save = input.save
@@ -244,6 +247,40 @@ export class Client {
         if (r.actual_cost_change !== undefined) r.actual_cost_change = decimal8(r.actual_cost_change)
       }
       return r
+    }
+    if (name === 'order_refund_check') {
+      const result = await u.call(name, input)
+      if (result.order_id !== input.order_id || result.success === false || result.error)
+        fail('protocol_error', { retry: false })
+      return result
+    }
+    if (name === 'order_refund_request') {
+      try {
+        const result = await u.call(name, input)
+        if (
+          result.order_id !== input.order_id ||
+          result.status !== 'REFUND_REQUESTED' ||
+          result.state !== 'requested' ||
+          result.success === false ||
+          result.error
+        )
+          fail('operation_unconfirmed')
+        return result
+      } catch (err) {
+        const e = asError(err)
+        if (e.http_status >= 400 && e.http_status < 500 && e.http_status !== 408 &&
+            e.error !== 'operation_unconfirmed') throw err
+        // Read the original order after an uncertain write. Never submit again.
+        const check = { order_id: input.order_id }
+        const observed = await u.call('order_refund_check', check).catch(() => undefined)
+        fail('operation_unconfirmed', {
+          ...check,
+          retry: false,
+          next_action: 'order_refund_check',
+          ...(observed && !observed.error && observed.success !== false && observed.order_id === input.order_id &&
+            typeof observed.status === 'string' && { observed_status: observed.status }),
+        })
+      }
     }
     let out = name === 'admin_execute' ? await runAdmin(this.ctx, u, input) : await u.call(name, input)
     if (name === 'billing_export' && out.local_download && !open)

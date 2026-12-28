@@ -87,7 +87,7 @@ test('explicit personal/admin bindings remain stable across logins, reads and re
   await accounts.select(19, 'admin')
   requests.length = 0
   const tools = api.visibleTools(accounts.adminVisible())
-  assert.equal(tools.length, 46)
+  assert.equal(tools.length, 48)
   assert.equal(requests.length, 0)
   elapsed(290000)
   const [me, adm, account, catalog] = await Promise.all([
@@ -104,7 +104,7 @@ test('explicit personal/admin bindings remain stable across logins, reads and re
   assert.deepEqual((await app.preflight('admin_write')).missing, ['sensitive_access'])
   await accounts.revoke(19)
   assert.deepEqual(accounts.list().bindings, { personal: 17, admin: null })
-  assert.equal(api.visibleTools(accounts.adminVisible()).length, 44)
+  assert.equal(api.visibleTools(accounts.adminVisible()).length, 46)
   await assert.rejects(app.execute('admin_execute', { operation: 'users.list' }), {
     code: 'admin_login_required',
   })
@@ -183,4 +183,25 @@ test('admin-only status and revoke leave the personal pointer empty', async (t) 
   await assert.rejects(accounts.revoke(), { code: 'invalid_arguments' })
   assert.equal((await accounts.revoke(undefined, 'admin')).account_id, 19)
   assert.equal((await accounts.login(false)).authenticated, false)
+})
+
+test('personal-only mode never reads or refreshes the separate admin grant', async (t) => {
+  const { add, accounts, ctx, requests } = fixture(t)
+  await add(17, 'user')
+  await add(19, 'admin')
+  const scoped = new api.Accounts(ctx, accounts.request, true)
+  assert.equal(scoped.adminVisible(), false)
+  assert.deepEqual(scoped.list().accounts.map((e) => e.account_id), [17])
+  assert.equal(scoped.doctor().bindings.admin, null)
+  assert.equal((await scoped.login(false)).slots.admin, null)
+  await assert.rejects(scoped.lease('admin', false), { code: 'insufficient_scope' })
+  await assert.rejects(scoped.revoke(19), { code: 'insufficient_scope' })
+  await accounts.revoke(17)
+  requests.length = 0
+  const status = await scoped.login(false)
+  assert.equal(status.authenticated, false)
+  assert.deepEqual(status.bindings, { personal: null, admin: null })
+  assert.equal(status.manage, undefined)
+  assert.equal(requests.length, 0)
+  assert.equal(accounts.list().bindings.admin, 19)
 })

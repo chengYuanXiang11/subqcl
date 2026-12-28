@@ -283,9 +283,9 @@ test('admin confirmation is outside the signed business params', () => {
     api.shortcut('users create', ['--email', 'demo@example.org', '--password', 'forbidden']),
   )
 })
-test('only 44 personal definitions and 2 admin tools are advertised', () => {
+test('only 46 personal definitions and 2 admin tools are advertised', () => {
   const tools = api.visibleTools(false)
-  assert.equal(tools.length, 44)
+  assert.equal(tools.length, 46)
   assert.deepEqual(
     api
       .visibleTools(true)
@@ -393,6 +393,109 @@ test('0.13.2 safe delivery, publication, device receipts and cold start', async 
   assert.equal((await f.cli(['admin', 'receipt', '--request-id', reply.request_id])).state, 'unknown')
 })
 
+test('personal refunds use the owner grant, never retry, and check only the same order on disconnect', async (t) => {
+  const f = await loopback(t)
+  await f.signIn(17)
+  await f.signIn(19)
+  const check = ['orders', 'refund-check', '--order-id', '42']
+  const request = ['orders', 'refund-request', '--order-id', '42', '--reason', 'unused']
+  const start = f.traffic.length
+  assert.equal((await f.cli(['help', 'purchase'])).commands.includes('orders refund-check'), true)
+  await f.cli([...request, '--amount', '10'], { error: true, exit: 2 })
+  await f.cli([...request.slice(0, -1), '长'.repeat(257)], { error: true, exit: 2 })
+  await f.cli(['orders', 'refund-request', '{"order_id":12,"order_id":43,"reason":"test"}'], {
+    error: true, exit: 2,
+  })
+  await f.cli(['orders', 'refund-request', '--order-id', '12.9999999999999999', '--reason', 'test'], {
+    error: true, exit: 2,
+  })
+  await f.cli([...check, '--user-id', '19'], { error: true, exit: 2 })
+  assert.equal(f.traffic.length, start)
+  const mismatched = await f.cli(['orders', 'refund-check', '--order-id', '777'], { error: true })
+  assert.equal(mismatched.error, 'protocol_error')
+  assert.equal(mismatched.order_id, undefined)
+  assert.equal((await f.cli(check)).eligible, true)
+  assert.equal((await f.cli(request)).state, 'requested')
+  f.mode('blocked-refund')
+  assert.equal((await f.cli(request, { error: true })).error, 'sensitive_access_required')
+  f.mode('lost-refund')
+  const lost = await f.cli(request, { error: true })
+  assert.equal(lost.error, 'operation_unconfirmed')
+  assert.equal(lost.retry, false)
+  assert.equal(lost.observed_status, 'REFUND_REQUESTED')
+  assert.deepEqual(f.traffic.slice(start).map(r => [r.who, r.op, r.body.order_id]), [
+    [17, 'actions/order_refund_check', 777],
+    [17, 'actions/order_refund_check', 42],
+    [17, 'actions/order_refund_request', 42],
+    [17, 'actions/order_refund_request', 42],
+    [17, 'actions/order_refund_request', 42],
+    [17, 'actions/order_refund_check', 42],
+  ])
+  for (const mode of ['refund-timeout', 'refund-duplicate', 'refund-rounded', 'refund-false', 'refund-error']) {
+    f.mode(mode)
+    const at = f.traffic.length
+    const result = await f.cli(request, { error: true, exit: 5 })
+    assert.equal(result.error, 'operation_unconfirmed')
+    assert.equal(result.retry, false)
+    assert.equal(result.next_action, 'order_refund_check')
+    assert.deepEqual(f.traffic.slice(at).map(r => [r.op, r.body.order_id]), [
+      ['actions/order_refund_request', 42],
+      ['actions/order_refund_check', 42],
+    ])
+  }
+})
+
+test('personal-only CLI suppresses admin discovery and refuses unrelated pairing', async (t) => {
+  const f = await loopback(t)
+  await f.signIn(17)
+  await f.signIn(19)
+  const scoped = (...args) => f.cli(['--personal-only', ...args])
+  assert.equal((await scoped('status')).slots.admin, null)
+  assert.equal((await scoped('doctor', '--json')).bindings.admin, null)
+  assert.equal((await scoped('help', 'all')).commands.some((n) => n.startsWith('admin')), false)
+  await f.cli(['revoke', '--slot', 'personal'])
+  const n = f.traffic.length
+  assert.equal((await scoped('status')).state, 'not_authorized')
+  assert.equal((await scoped('login', '--resume')).state, 'not_authorized')
+  assert.equal(f.traffic.length, n)
+  await f.cli(['switch-account', '--new'])
+  const held = await f.cli(['--personal-only', 'status'], { error: true })
+  assert.equal(held.error, 'authorization_pending')
+  assert.equal(held.user_code, undefined)
+})
+
+test('table shows an upgrade once and local diagnostics distinguish suppression from missing evidence', async (t) => {
+  const f = await loopback(t)
+  await f.signIn(17)
+  const current = () => f.cli(['update', 'notice', '--action', 'current'])
+  const count = f.traffic.length
+  assert.equal((await current()).notice_state, 'unknown')
+  f.mode('version')
+  const op = ['changes', 'list', '--period', 'today', '--format', 'table']
+  const first = await f.cli(op, { table: true })
+  assert.match(first, /announcement/)
+  assert.match(first, /99\.0\.1.*是否现在更新/)
+  const sent = await current()
+  assert.equal(sent.notice_state, 'offered')
+  assert.equal(sent.available, '99.0.1')
+  assert.equal(sent.update, undefined)
+  assert.ok(sent.offered_at > 0)
+  assert.equal(sent.display_confirmed, null)
+  assert.doesNotMatch(await f.cli(op, { table: true }), /是否现在更新/)
+  await f.cli(['update', '--later', '99.0.1'])
+  assert.equal((await current()).notice_state, 'later')
+  await f.cli(['update', '--skip', '99.0.1'])
+  assert.equal((await current()).notice_state, 'skipped')
+  assert.equal(f.traffic.length, count + 2)
+  const cache = path.join(f.home, '.config', 'subqcl-js', 'dev', 'available.json')
+  fs.writeFileSync(cache, JSON.stringify({ version: '99.0.1', checked_at: 1 }))
+  assert.equal((await current()).notice_state, 'stale')
+  fs.writeFileSync(cache, JSON.stringify({ version: sent.current, checked_at: api.now() }))
+  assert.equal((await current()).notice_state, 'current')
+  fs.writeFileSync(cache, 'broken')
+  assert.equal((await current()).notice_state, 'unknown')
+})
+
 test('daily notices from business responses survive fields and respect concurrent, later and skip rules', async (t) => {
   const f = await loopback(t)
   await f.signIn(17)
@@ -458,4 +561,44 @@ test('missing site API stops without login, retries or cross-site fallback', asy
       ['actions/subscriptions'],
     )
   }
+})
+
+test('stdio preserves refund target identity before JSON decoding', { timeout: 20000 }, async (t) => {
+  const f = await loopback(t)
+  await f.signIn(17)
+  const before = f.traffic.length
+  const { spawn } = await import('node:child_process')
+  const child = spawn(process.execPath, [path.resolve('test-dist/client.cjs'), '--env', 'dev', 'mcp'], {
+    cwd: f.home,
+    env: f.env,
+  })
+  t.after(() => { if (child.exitCode === null) child.kill() })
+  const { createInterface } = await import('node:readline')
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
+  let id = 0
+  for (const args of [
+    '"order_id":22,"order_id":23',
+    '"order_id":22,"order_\\u0069d":23',
+    '"order_id":22.0000000000000001',
+    '"order_id":2.2e1',
+    '"order_id":22,"__proto__":{"order_id":23}',
+    '"order_id":24',
+  ]) {
+    const reason = JSON.stringify('本人申请，含冒号: 和引号"')
+    const raw = `{"jsonrpc":"2.0","id":${++id},"method":"tools/call","params":{"name":"order_refund_request","_meta":{"order_id":"trace"},"arguments":{${args},"reason":${reason}}}}\n`
+    const data = Buffer.from(raw)
+    child.stdin.write(data.subarray(0, 52))
+    child.stdin.write(data.subarray(52))
+    const line = await lines.next()
+    const reply = JSON.parse(line.value)
+    assert.equal(reply.id, id)
+    if (id < 6) {
+      assert.equal(reply.result?.isError === true || reply.error?.code === -32602, true)
+      assert.equal(f.traffic.length, before)
+    } else {
+      assert.equal(JSON.parse(reply.result.content[0].text).state, 'requested')
+    }
+  }
+  child.stdin.end()
+  assert.deepEqual(f.traffic.slice(before).map((e) => e.body.order_id), [24])
 })

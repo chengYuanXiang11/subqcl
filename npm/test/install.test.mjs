@@ -36,7 +36,7 @@ test('install and handshake offline for every supported host in an isolated prof
   assert.equal(clients.length, 14)
   for (const name of clients) {
     const r = cli(['install', '--client', name])
-    assert.equal(r.tools, 44, name)
+    assert.equal(r.tools, 46, name)
     assert.equal(r.server_name, 'tok-local-dev')
     assert.equal(r.site, ctx.site)
     assert.equal(r.mcp, 'handshake_and_read_verified')
@@ -272,7 +272,7 @@ test('three isolated sites bind launchers, prompt before non-production and neve
       .split('\n')
       .map((x) => JSON.parse(x))
     const tools = replies.find((x) => x.id === 3).result.tools
-    assert.equal(tools.length, 44)
+    assert.equal(tools.length, 46)
     assert.ok(Buffer.byteLength(JSON.stringify(tools)) < 28000)
     assert.deepEqual(tools[0].inputSchema.properties.site_env.enum, [site])
     assert.match(replies.find((x) => x.id === 1).result.instructions, /site_env/)

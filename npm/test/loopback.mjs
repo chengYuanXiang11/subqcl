@@ -223,6 +223,23 @@ export async function loopback(t) {
       if (op === 'actions/promotions') return send({ referral: { frozen: 3 } })
       if (op === 'actions/subscriptions')
         return send({ active_count: 0, plans: body.include_plans ? [{ id: 23 }] : [] })
+      if (op === 'actions/order_refund_check')
+        return send({ order_id: body.order_id === 777 ? 778 : body.order_id, status: mode === 'lost-refund' ? 'REFUND_REQUESTED' : 'COMPLETED', eligible: mode !== 'lost-refund' })
+      if (op === 'actions/order_refund_request') {
+        if (mode === 'lost-refund') return res.destroy()
+        if (mode === 'refund-timeout') return send({ error: 'request_timeout' }, 408)
+        if (mode === 'refund-duplicate' || mode === 'refund-rounded') {
+          res.writeHead(200, { 'content-type': 'application/json' })
+          const target = mode === 'refund-duplicate' ? '41,"order_id":42' : '42.00000000000000001'
+          return res.end(`{"order_id":${target},"state":"requested","status":"REFUND_REQUESTED"}`)
+        }
+        if (mode === 'blocked-refund') return send({ error: 'sensitive_access_required' }, 403)
+        return send({
+          state: 'requested', order_id: body.order_id, status: 'REFUND_REQUESTED',
+          ...(mode === 'refund-false' && { success: false }),
+          ...(mode === 'refund-error' && { error: 'failed' }),
+        })
+      }
       if (op === 'actions/changes_list') return send({ items: [{ category: 'announcement' }], partial: true })
       if (op === 'actions/models') return send({ models: [{ id: 'demo' }] })
       if (op === 'actions/model_capabilities')
@@ -268,7 +285,7 @@ export async function loopback(t) {
     NODE_EXTRA_CA_CERTS: cert,
     SUBQCL_TEST_ORIGIN: origin,
   }
-  const cli = async (args, { cwd = home, error = false, exit, extra = {} } = {}) => {
+  const cli = async (args, { cwd = home, error = false, exit, extra = {}, table = false } = {}) => {
     const result = await run(
       process.execPath,
       [path.resolve('test-dist/client.cjs'), '--env', 'dev', ...args],
@@ -284,7 +301,7 @@ export async function loopback(t) {
     assert.equal(result.code === 0, !error, args[0] + ' ' + result.code + ' ' + err.slice(0, 100))
     assert.equal((error ? out : err).length, 0, 'incorrect output channel: ' + args[0])
     assert.doesNotMatch(out + err, /local-test-material|access_token|refresh_token|device_code/)
-    return JSON.parse(error ? err : out)
+    return table ? out : JSON.parse(error ? err : out)
   }
   const signIn = async (id) => {
     actor = id

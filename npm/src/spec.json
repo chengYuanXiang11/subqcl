@@ -150,7 +150,7 @@
     "required": []
   },
   "capabilities": {
-    "description": "查询服务端版本和模块权限。宿主可调用工具以本次会话工具列表为准。",
+    "description": "查询服务端版本和当前设备权限。权限或工具缺失不能用来判断平台是否支持某项业务。",
     "mutating": false,
     "properties": {},
     "required": []
@@ -642,8 +642,25 @@
     },
     "required": []
   },
+  "order_refund_check": {
+    "description": "查询本人订单退款资格、预计现金和已确认的退款现金。金额为空表示未知。",
+    "mutating": false,
+    "properties": {
+      "order_id": { "type": "integer", "description": "本人充值订单的整数 ID" }
+    },
+    "required": ["order_id"]
+  },
+  "order_refund_request": {
+    "description": "仅在本人明确要求且核对订单后提交全单退款申请。需敏感授权。申请不等于退款成功，超时仅查原订单。",
+    "mutating": true,
+    "properties": {
+      "order_id": { "type": "integer" },
+      "reason": { "type": "string", "description": "本人给出的申请理由，最多 256 字" }
+    },
+    "required": ["order_id", "reason"]
+  },
   "recharges": {
-    "description": "分页查询个人支付订单，按状态、订单类型筛选。付款与入账分开。",
+    "description": "分页查本人支付订单和退款状态，按状态、订单类型筛选。区分实付与入账，refund_amount 不能当作原路已退现金。",
     "mutating": false,
     "properties": {
       "page": {
@@ -792,7 +809,7 @@
     "required": []
   },
   "update_notice": {
-    "description": "检查 npm 版本或记录稍后提醒。不会自动更新。",
+    "description": "current 离线诊断更新提示，check 查询 npm，later 稍后提醒，skip 跳过该版。不会自动更新。",
     "mutating": true,
     "properties": {
       "action": {
