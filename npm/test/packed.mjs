@@ -83,6 +83,18 @@ test('fresh npm cache, exact upgrade from a fixture, MCP restart and offline rol
   const r = JSON.parse(stdout)
   assert.equal(r.mcp, 'handshake_and_read_verified')
   assert.equal(r.changed, false)
+  // Run the development B site's tarball command without a registry release.
+  const direct = await exec(
+    'npx',
+    ['-y', '--ignore-scripts', base + '/subqcl/-/' + tar, '--env', 'subb', 'install', '--client', 'workbuddy'],
+    { ...options, env: { ...env, npm_config_cache: path.join(home, 'subb-empty') } },
+  )
+  const subb = JSON.parse(direct.stdout)
+  assert.equal(subb.mcp, 'handshake_and_read_verified')
+  assert.equal(subb.server_name, 'tok-local-subb')
+  assert.notEqual(subb.site, r.site)
+  assert.equal(config().args[0], current)
+  await exec(process.execPath, [subb.executable, 'uninstall', '--client', 'workbuddy', '--confirm', '--remove-skill'], options)
   const point = (await cli(current, 'backup', 'list')).backups.find(
     (x) => x.backup_id !== original.backup_id,
   )

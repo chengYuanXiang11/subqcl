@@ -15,7 +15,7 @@ import {
 } from './core'
 import { configLock } from './files'
 
-const labels = { prod: '生产站', pre: '预发站', dev: '开发站' }
+const labels = { prod: '生产站', pre: '预发站', dev: '开发 A 站', subb: '开发 B 站' }
 const environments = Object.keys(sites) as Environment[]
 const valid = (s: unknown): s is Environment => typeof s === 'string' && Object.hasOwn(sites, s)
 export const defaultFile = (c: Context) => path.join(path.dirname(c.root), 'default-site.json')
@@ -92,7 +92,7 @@ export function resolveSite(args: string[], file: string) {
   if ((explicit && !valid(env)) || args.some((a) => a === '--env' || a.startsWith('--env=')))
     fail('invalid_environment', {
       next_action: 'stop',
-      hint: '仅接受命令前的 --env prod、--env pre 或 --env dev。不要猜测站点。',
+      hint: '仅接受命令前的 --env prod、--env pre、--env dev 或 --env subb。不要猜测站点。',
     })
   if (bound && env !== bound) fail('site_mismatch', { next_action: 'stop', environment: bound })
   const chosen = (e: Environment) => {
@@ -115,7 +115,7 @@ export function resolveSite(args: string[], file: string) {
     fail('site_selection_required', {
       ...siteList(prod),
       next_action: 'choose_site',
-      hint: '请本人明确选择站点，再在命令前指定 --env prod、--env pre 或 --env dev。不要尝试切站或登录。',
+      hint: '请本人明确选择站点，再在命令前指定 --env prod、--env pre、--env dev 或 --env subb。不要尝试切站或登录。',
     })
   return chosen('prod')
 }

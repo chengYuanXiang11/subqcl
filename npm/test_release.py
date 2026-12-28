@@ -196,6 +196,8 @@ class ReleaseTests(unittest.TestCase):
                 self.assertNotIn("/dev/bin/subqcl.cjs --env dev doctor --json", guide)
             self.assertIn("tok-local-pre", account)
             self.assertIn("--env pre", account)
+            self.assertIn("--env subb", account)
+            self.assertIn("tok-local-subb", account)
             self.assertIn("site default clear", account)
             self.assertIn("两个入口均不可用", account)
             self.assertIn("update --check", account)

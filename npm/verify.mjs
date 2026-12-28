@@ -9,7 +9,7 @@ const mode = process.argv[2] ?? 'suite'
 const gates = {
   suite: [
     '0.13.2 safe delivery',
-    'three isolated sites',
+    'four isolated sites',
     'production routing',
     'install-only region',
     'daily notices',

@@ -227,7 +227,7 @@ test('mid-install I/O failure restores an earlier host and removes the unreferen
   )
 })
 
-test('three isolated sites bind launchers, prompt before non-production and never silently switch', (t) => {
+test('four isolated sites bind launchers, prompt before non-production and never silently switch', (t) => {
   const { home, env } = isolation(t)
   const root = path.join(home, '.config', 'subqcl-js')
   const main = path.resolve('bin/cli.cjs')
@@ -287,11 +287,22 @@ test('three isolated sites bind launchers, prompt before non-production and neve
   assert.equal(mcp('dev', { site_env: 'pre' }).error, 'site_mismatch')
   assert.equal(mcp('dev', { site_env: 'dev' }).site, api.sites.dev)
   assert.equal(run(['subscriptions', '--include-plans'], 4, launcher('dev')).next_action, 'ask_authorization')
+  install('subb')
+  assert.notEqual(api.sites.subb, api.sites.dev)
+  assert.equal(mcp('subb', {}).error, 'site_selection_required')
+  assert.equal(mcp('subb', { site_env: 'dev' }).error, 'site_mismatch')
+  assert.equal(mcp('dev', { site_env: 'subb' }).error, 'site_mismatch')
+  assert.equal(mcp('subb', { site_env: 'subb' }).site, api.sites.subb)
+  assert.equal(run(['--env', 'subb', 'docs', '--json']).site, api.sites.subb)
+  assert.equal(run(['--region', 'cn', 'status'], 2, launcher('subb')).error, 'site_mismatch')
+  assert.equal(run(['site', 'default', 'subb']).selected, 'subb')
+  assert.equal(run(['doctor', '--json']).site, api.sites.subb)
+  assert.equal(run(['site', 'default', 'clear']).selected, null)
   install('pre')
   install('prod')
   const servers = JSON.parse(fs.readFileSync(path.join(home, '.workbuddy', 'mcp.json'))).mcpServers
-  assert.deepEqual(Object.keys(servers).sort(), ['tok-local', 'tok-local-dev', 'tok-local-pre'])
-  for (const site of ['dev', 'pre', 'prod']) {
+  assert.deepEqual(Object.keys(servers).sort(), ['tok-local', 'tok-local-dev', 'tok-local-pre', 'tok-local-subb'])
+  for (const site of ['dev', 'pre', 'prod', 'subb']) {
     assert.equal(run(['doctor', '--json'], 0, launcher(site)).site, api.sites[site])
     assert.ok(skill().includes('/' + site + '/bin/subqcl.cjs'))
     assert.equal(
@@ -308,9 +319,9 @@ test('three isolated sites bind launchers, prompt before non-production and neve
   assert.equal(run(['--env', 'prod', 'doctor', '--json']).site, api.sites.prod)
   assert.equal(run(['site', 'default', 'clear']).selected, null)
   assert.equal(run(['site', 'default', 'dev']).selected, 'dev')
-  for (const site of ['pre', 'dev'])
+  for (const site of ['pre', 'dev', 'subb'])
     run(['--env', site, 'uninstall', '--client', 'workbuddy', '--confirm', '--remove-skill'])
-  assert.doesNotMatch(skill(), /tok-local-(dev|pre)/)
+  assert.doesNotMatch(skill(), /tok-local-(dev|pre|subb)/)
   assert.equal(run(['site', 'list']).selected, 'prod')
   assert.equal(run(['doctor', '--json']).site, api.sites.prod)
   assert.equal(mcp('prod', {}).site, api.sites.prod)

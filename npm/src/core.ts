@@ -29,9 +29,12 @@ export function asError(e: unknown): Data {
 export const now = () => Math.floor(Date.now() / 1000)
 export const hash = (b: string | Buffer) => createHash('sha256').update(b).digest('hex')
 export const uid = () => randomBytes(16).toString('hex')
+// The two development slots share a trusted DNS suffix, never credentials.
+const devA = 'https://subaihubda.koudingvip.com'
 export const sites = {
   prod: 'https://tok.my',
-  dev: 'https://subaihubda.koudingvip.com',
+  dev: devA,
+  subb: devA.replace('subaihubda.', 'subaihubdb.'),
   pre: 'https://tokenpre.koudingvip.com',
 }
 export type Environment = keyof typeof sites

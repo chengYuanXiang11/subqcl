@@ -11,6 +11,9 @@ for (const name of readdirSync('../skill', { recursive: true }).sort()) {
 }
 rmSync('skill', { force: true, recursive: true })
 cpSync('../skill', 'skill', { recursive: true })
+// Keep tarball checksums stable under private and CI umasks. Only the public
+// Markdown copies in the build directory are packaged.
+for (const name of Object.keys(skills)) chmodSync(path.join('skill', name), 0o644)
 const main = {
   absWorkingDir: process.cwd(),
   platform: 'node',

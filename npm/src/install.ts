@@ -211,7 +211,13 @@ export function install(c: Context, action: string, client: string, options: Dat
         client,
         server_name: c.server,
         command: 'npx',
-        args: ['-y', '--ignore-scripts', 'subqcl@' + version, ...c.args, 'mcp'],
+        args: [
+          '-y',
+          '--ignore-scripts',
+          c.env === 'subb' ? c.site + '/downloads/subqcl/subqcl-' + version + '.tgz' : 'subqcl@' + version,
+          ...c.args,
+          'mcp',
+        ],
         remote_url: c.site + '/mcp',
         next_action: 'configure_host',
       }
